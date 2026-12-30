@@ -31,9 +31,24 @@ function Invoke-Checked {
     }
 }
 
+function Remove-Folder {
+    param([string[]]$Path)
+    foreach ($folder in $Path) {
+        if (Test-Path -LiteralPath $folder) {
+            Remove-Item -LiteralPath $folder -Recurse -Force
+        }
+    }
+}
+
 Require-DotNet10
 
 $repoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$releaseDir = Join-Path $repoRoot 'release-assets'
+$msixStage = Join-Path $repoRoot 'msix-stage'
+$buildFolders = @('bin', 'obj', 'tests\bin', 'tests\obj', 'publish') | ForEach-Object { Join-Path $repoRoot $_ }
+$buildFolders += $msixStage
+$releaseIncomplete = $false
+
 Push-Location $repoRoot
 try {
     $dotnetVersion = (& dotnet --version).Trim()
@@ -92,23 +107,17 @@ try {
     Invoke-Checked 'Building WinSmoothPro (Release)...' { dotnet build WinSmoothPro.csproj -c Release --no-restore }
     Invoke-Checked 'Running xUnit tests...' { dotnet test tests\WinSmoothPro.Tests.csproj -c Release --no-restore }
 
-    $appExe = Join-Path $repoRoot 'bin\Release\net10.0-windows\WinSmoothPro.exe'
-    Write-Host "Build and tests passed: $appExe"
+    Write-Host 'Build and tests passed.'
 
     if (-not $Release) {
         return
     }
 
-    $releaseDir = Join-Path $repoRoot 'release-assets'
     $liteDir = Join-Path $repoRoot 'publish\win-x64-lite'
     $portableDir = Join-Path $repoRoot 'publish\win-x64-portable'
-    $msixStage = Join-Path $repoRoot 'msix-stage'
 
-    foreach ($dir in @($releaseDir, $liteDir, $portableDir, $msixStage)) {
-        if (Test-Path $dir) {
-            Remove-Item -Recurse -Force $dir
-        }
-    }
+    Remove-Folder $releaseDir, $liteDir, $portableDir, $msixStage
+    $releaseIncomplete = $true
     New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
 
     Invoke-Checked "Publishing Lite EXE ($tag)..." {
@@ -193,6 +202,7 @@ try {
     }
     $checksumPath = Join-Path $releaseDir 'SHA256SUMS.txt'
     $checksumLines | Out-File -Encoding ascii $checksumPath
+    $releaseIncomplete = $false
 
     Write-Host ''
     Write-Host "Release artifacts written to: $releaseDir"
@@ -201,5 +211,13 @@ try {
     }
 }
 finally {
-    Pop-Location
+    try {
+        Remove-Folder $buildFolders
+        if ($releaseIncomplete) {
+            Remove-Folder $releaseDir
+        }
+    }
+    finally {
+        Pop-Location
+    }
 }
