@@ -28,7 +28,7 @@ If you discover a security vulnerability (for example, unsafe file deletion, sym
 
 Instead:
 1. Report it privately using **GitHub Security Advisories**:
-   https://github.com/Vorpilo/WinSmoothPro/security/advisories/new
+   https://github.com/Vorkode/WinSmoothPro/security/advisories/new
 2. Include clear reproduction steps, affected Windows version (10 or 11), app version, execution mode (Standard vs Administrator), and any suggested mitigation.
 
 We aim to acknowledge reports within **48 hours** and release a fix as promptly as possible.

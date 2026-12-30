@@ -15,12 +15,12 @@
     <ApplicationIcon>Assets\WinSmoothPro.ico</ApplicationIcon>
     <AssemblyName>WinSmoothPro</AssemblyName>
     <RootNamespace>WinSmoothPro</RootNamespace>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <Product>WinSmooth Pro</Product>
-    <Company>Vorpilo</Company>
-    <Authors>Vorpilo</Authors>
-    <Copyright>Copyright (C) 2026 Vorpilo</Copyright>
-    <RepositoryUrl>https://github.com/Vorpilo/WinSmoothPro</RepositoryUrl>
+    <Company>Vorkode</Company>
+    <Authors>Vorkode</Authors>
+    <Copyright>Copyright (C) 2026 Vorkode</Copyright>
+    <RepositoryUrl>https://github.com/Vorkode/WinSmoothPro</RepositoryUrl>
     <Description>Compact Windows 10 &amp; 11 Performance &amp; Cleanup Utility</Description>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

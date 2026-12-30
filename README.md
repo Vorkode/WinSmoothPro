@@ -2,8 +2,8 @@
 
 <p>
   <a href="https://apps.microsoft.com/detail/9NSCMGBHTMNJ"><img src="Assets/badges/microsoft-store.svg" alt="Microsoft Store" height="22"></a>&nbsp;
-  <a href="https://github.com/Vorpilo/WinSmoothPro/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Vorpilo/WinSmoothPro/ci.yml?style=flat&logo=githubactions&logoColor=34D399&label=CI&labelColor=181B32&color=10B981" alt="CI Build" height="22"></a>&nbsp;
-  <a href="https://github.com/Vorpilo/WinSmoothPro/releases/latest"><img src="https://img.shields.io/github/v/release/Vorpilo/WinSmoothPro?style=flat&logo=github&logoColor=C4B5FD&label=Release&labelColor=181B32&color=7C3AED" alt="Release" height="22"></a>&nbsp;
+  <a href="https://github.com/Vorkode/WinSmoothPro/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Vorkode/WinSmoothPro/ci.yml?style=flat&logo=githubactions&logoColor=34D399&label=CI&labelColor=181B32&color=10B981" alt="CI Build" height="22"></a>&nbsp;
+  <a href="https://github.com/Vorkode/WinSmoothPro/releases/latest"><img src="https://img.shields.io/github/v/release/Vorkode/WinSmoothPro?style=flat&logo=github&logoColor=C4B5FD&label=Release&labelColor=181B32&color=7C3AED" alt="Release" height="22"></a>&nbsp;
   <a href="LICENSE"><img src="Assets/badges/license-gplv3.svg" alt="License: GPL v3" height="22"></a>&nbsp;
   <a href="#requirements"><img src="Assets/badges/dotnet-wpf.svg" alt=".NET 10 WPF x64" height="22"></a>
 </p>
@@ -32,7 +32,7 @@
 
 ### GitHub Releases
 
-1. Download from the [Latest Release](https://github.com/Vorpilo/WinSmoothPro/releases/latest):
+1. Download from the [Latest Release](https://github.com/Vorkode/WinSmoothPro/releases/latest):
    - `WinSmooth-Portable.exe` — self-contained `.NET 10` EXE (no runtime required)
    - `WinSmooth-Lite.exe` — compact EXE (requires `.NET 10` Desktop Runtime)
    - `WinSmooth-Store.msix` — package for the Microsoft Store
@@ -52,7 +52,7 @@
 Requirements: [Git](https://git-scm.com/) and [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (plus Windows SDK only if packing `.msix`). Visual Studio IDE is not required.
 
 ```powershell
-git clone https://github.com/Vorpilo/WinSmoothPro.git
+git clone https://github.com/Vorkode/WinSmoothPro.git
 cd WinSmoothPro
 .\build.ps1           # version sync, license/vulnerability check, format check, Store & Desktop builds, tests
 .\build.ps1 -Release  # build Lite EXE, Portable EXE, Store MSIX, and SHA256SUMS.txt
@@ -76,7 +76,7 @@ cd WinSmoothPro
 
 ## License
 
-Copyright (C) 2026 Vorpilo
+Copyright (C) 2026 Vorkode
 
 [![GNU GPLv3 logo](Assets/gplv3-127x51.png)](LICENSE)
 

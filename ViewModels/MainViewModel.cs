@@ -191,11 +191,11 @@ public sealed partial class MainViewModel : ObservableObject
         "About WinSmooth Pro",
         $"{AppInfo.DisplayName} ({(Edition.IsDesktopEdition ? "Desktop Edition" : "Microsoft Store Edition")})\n" +
         "Built on .NET 10.0 LTS (WPF) for Windows 10 & 11\n\n" +
-        "Copyright (C) 2026 Vorpilo\n\n" +
+        "Copyright (C) 2026 Vorkode\n\n" +
         "This program comes with ABSOLUTELY NO WARRANTY. It is free software under the GNU GPL v3.\n\n" +
-        "Source code: https://github.com/Vorpilo/WinSmoothPro\n" +
-        "Privacy policy: https://github.com/Vorpilo/WinSmoothPro/blob/main/PRIVACY.md\n" +
-        "Third-party licenses: https://github.com/Vorpilo/WinSmoothPro/blob/main/THIRD-PARTY-LICENSES.md");
+        "Source code: https://github.com/Vorkode/WinSmoothPro\n" +
+        "Privacy policy: https://github.com/Vorkode/WinSmoothPro/blob/main/PRIVACY.md\n" +
+        "Third-party licenses: https://github.com/Vorkode/WinSmoothPro/blob/main/THIRD-PARTY-LICENSES.md");
 
     [RelayCommand]
     private void ShowProfiles()
