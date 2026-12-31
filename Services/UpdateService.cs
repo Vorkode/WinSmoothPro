@@ -12,14 +12,14 @@ namespace WinSmoothPro.Services;
 
 public static class UpdateService
 {
-    private const string LatestDownload = "https://github.com/Vorpilo/WinSmoothPro/releases/latest/download/";
+    private const string LatestDownload = "https://github.com/Vorkode/WinSmoothPro/releases/latest/download/";
     private const string PublicKeyResource = "WinSmoothPro.update-public.pem";
     private const int MaxListBytes = 64 * 1024;
 
     private static readonly HttpClient ListClient = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = MaxListBytes };
     private static readonly HttpClient FileClient = new() { Timeout = TimeSpan.FromMinutes(10) };
 
-    public static Uri ReleasesPage { get; } = new("https://github.com/Vorpilo/WinSmoothPro/releases/latest");
+    public static Uri ReleasesPage { get; } = new("https://github.com/Vorkode/WinSmoothPro/releases/latest");
 
     /// <summary>"lite" or "portable" for release builds; null for Store and local builds.</summary>
     public static string? Edition { get; } = typeof(UpdateService).Assembly

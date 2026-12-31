@@ -7,7 +7,7 @@ namespace WinSmoothPro.Services;
 
 public sealed record UpdateInfo(Version Version, string FileName, string Sha256, long Size)
 {
-    public Uri DownloadUri => new($"https://github.com/Vorpilo/WinSmoothPro/releases/download/v{Version}/{FileName}");
+    public Uri DownloadUri => new($"https://github.com/Vorkode/WinSmoothPro/releases/download/v{Version}/{FileName}");
 }
 
 public static class UpdateManifest

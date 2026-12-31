@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-31
+
+### Changed
+- The publisher name and all project links now use Vorkode, the new GitHub account name.
+
 ## [1.4.0] - 2026-12-25
 
 ### Added

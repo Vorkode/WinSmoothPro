@@ -10,4 +10,4 @@ WinSmooth Pro is a local Windows desktop utility. Your privacy is respected by d
 - **Local settings & logs only:** Your Light/Dark theme preference is stored locally in `%LOCALAPPDATA%\WinSmoothPro\theme.txt`, and your update-check choice in `updates.txt` in the same folder. Activity and redacted developer diagnostic logs are kept in memory during your session and are only written to disk if you explicitly choose **Save as text** in the Run Log window, to the file location you select. The log names the apps that were closed, so check it before you share it.
 - **User-initiated cleanup only:** Every scan, temporary file cleanup, browser cache cleanup, background app shutdown, or memory trim runs only when you start it.
 
-For security or privacy questions, see [SECURITY.md](SECURITY.md) or open an issue at https://github.com/Vorpilo/WinSmoothPro/issues.
+For security or privacy questions, see [SECURITY.md](SECURITY.md) or open an issue at https://github.com/Vorkode/WinSmoothPro/issues.
