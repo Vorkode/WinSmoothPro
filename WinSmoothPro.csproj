@@ -15,7 +15,7 @@
     <ApplicationIcon>Assets\WinSmoothPro.ico</ApplicationIcon>
     <AssemblyName>WinSmoothPro</AssemblyName>
     <RootNamespace>WinSmoothPro</RootNamespace>
-    <Version>1.4.1</Version>
+    <Version>1.4.2</Version>
     <Product>WinSmooth Pro</Product>
     <Company>Vorkode</Company>
     <Authors>Vorkode</Authors>

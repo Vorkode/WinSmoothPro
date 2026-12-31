@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace WinSmoothPro.Services;
 
@@ -13,47 +14,39 @@ internal static partial class WindowHelper
     private const int DwmwaCaptionColor = 35;
     private const int DwmwaTextColor = 36;
     private const int DwmwcpRound = 2;
-
-    // Win32 COLORREF uses 0x00BBGGRR byte order.
-    private const int DarkCaptionColorRef = 0x001A0D0B;  // #0B0D1A
-    private const int DarkBorderColorRef = 0x006B2E31;   // #312E6B
-    private const int DarkTextColorRef = 0x00FCFAF8;     // #F8FAFC
-
-    private const int LightCaptionColorRef = 0x00FCF6F5; // #F5F6FC
-    private const int LightBorderColorRef = 0x00F5C1C9;  // #C9C1F5
-    private const int LightTextColorRef = 0x002A170F;    // #0F172A
+    private const int DwmwaColorDefault = -1;
 
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-    public static void EnableDarkTitleBar(Window window) =>
-        ApplyWindowTheme(window, ThemeManager.IsDark);
-
-    public static void ApplyWindowTheme(Window window, bool isDark)
+    /// <summary>Gives the title bar and border the colours of the current theme.</summary>
+    public static void ApplyWindowTheme(Window window)
     {
-        try
+        IntPtr hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
         {
-            IntPtr hwnd = new WindowInteropHelper(window).Handle;
-            if (hwnd == IntPtr.Zero)
-            {
-                return;
-            }
+            return;
+        }
 
-            SetDwmAttribute(hwnd, DwmwaUseImmersiveDarkMode, isDark ? 1 : 0);
-            SetDwmAttribute(hwnd, DwmwaWindowCornerPreference, DwmwcpRound);
-            SetDwmAttribute(hwnd, DwmwaCaptionColor, isDark ? DarkCaptionColorRef : LightCaptionColorRef);
-            SetDwmAttribute(hwnd, DwmwaBorderColor, isDark ? DarkBorderColorRef : LightBorderColorRef);
-            SetDwmAttribute(hwnd, DwmwaTextColor, isDark ? DarkTextColorRef : LightTextColorRef);
-        }
-        catch
-        {
-            // Ignore on Windows builds that do not support newer DWM attributes.
-        }
+        // Older Windows versions reject some of these and keep their normal title bar.
+        SetDwmAttribute(hwnd, DwmwaUseImmersiveDarkMode, ThemeManager.IsDark ? 1 : 0);
+        SetDwmAttribute(hwnd, DwmwaWindowCornerPreference, DwmwcpRound);
+        SetDwmAttribute(hwnd, DwmwaCaptionColor, ColorRef(window, "TitleBarBrush"));
+        SetDwmAttribute(hwnd, DwmwaBorderColor, ColorRef(window, "CardBorderBrush"));
+        SetDwmAttribute(hwnd, DwmwaTextColor, ColorRef(window, "TextPrimaryBrush"));
     }
 
-    private static void SetDwmAttribute(IntPtr hwnd, int attribute, int value)
+    // Windows wants 0x00BBGGRR. In high contrast Windows picks the colours itself.
+    private static int ColorRef(Window window, string brushKey)
     {
-        int local = value;
-        _ = DwmSetWindowAttribute(hwnd, attribute, ref local, sizeof(int));
+        if (SystemParameters.HighContrast || window.TryFindResource(brushKey) is not SolidColorBrush { Color: Color color })
+        {
+            return DwmwaColorDefault;
+        }
+
+        return color.R | (color.G << 8) | (color.B << 16);
     }
+
+    private static void SetDwmAttribute(IntPtr hwnd, int attribute, int value) =>
+        _ = DwmSetWindowAttribute(hwnd, attribute, ref value, sizeof(int));
 }

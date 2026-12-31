@@ -37,8 +37,7 @@ public sealed partial class UpdateViewModel(IWindowService window, OperationView
         bool? enabled = UpdatePreference.Load();
         if (enabled is null)
         {
-            enabled = window.Confirm(DialogTitle,
-                "Check GitHub for a new version each time WinSmooth Pro starts?\n\nNothing is installed without your approval.");
+            enabled = window.Ask(Dialogs.CheckOnStartup("Check for updates?", "You can change this later with the Updates button."));
             UpdatePreference.Save(enabled.Value);
         }
 
@@ -67,7 +66,7 @@ public sealed partial class UpdateViewModel(IWindowService window, OperationView
 
             if (_available is null)
             {
-                AskAboutStartupCheck($"You have the latest version ({AppInfo.VersionTag}).");
+                AskAboutStartupCheck("You have the latest version", $"{AppInfo.VersionTag} is the newest one.");
             }
             else
             {
@@ -77,7 +76,7 @@ public sealed partial class UpdateViewModel(IWindowService window, OperationView
         catch (Exception ex)
         {
             log.Add($"Update failed: {ex.Message}");
-            if (window.Confirm(DialogTitle, $"The update did not complete:\n{ex.Message}\n\nOpen the download page?"))
+            if (window.Ask(Dialogs.UpdateFailed(ex.Message)))
             {
                 _ = Process.Start(new ProcessStartInfo(UpdateService.ReleasesPage.AbsoluteUri) { UseShellExecute = true });
             }
@@ -116,8 +115,8 @@ public sealed partial class UpdateViewModel(IWindowService window, OperationView
         return false;
     }
 
-    private void AskAboutStartupCheck(string intro) =>
-        UpdatePreference.Save(window.Confirm(DialogTitle, $"{intro}\n\nCheck automatically each time the app starts?"));
+    private void AskAboutStartupCheck(string title, string intro) =>
+        UpdatePreference.Save(window.Ask(Dialogs.CheckOnStartup(title, intro)));
 
     private async Task InstallAsync(UpdateInfo update)
     {
@@ -127,9 +126,9 @@ public sealed partial class UpdateViewModel(IWindowService window, OperationView
             return;
         }
 
-        if (!window.Confirm(DialogTitle, $"Download and install v{update.Version}?\n\nWinSmooth Pro will restart."))
+        if (!window.Ask(Dialogs.Update(update.Version.ToString())))
         {
-            AskAboutStartupCheck($"v{update.Version} was not installed.");
+            AskAboutStartupCheck("Update not installed", $"v{update.Version} was not installed.");
             return;
         }
 

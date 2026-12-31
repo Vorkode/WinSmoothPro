@@ -1,13 +1,14 @@
 using System;
 using System.Threading.Tasks;
+using WinSmoothPro.ViewModels;
 
 namespace WinSmoothPro.Services;
 
 /// <summary>What the view models need from the window. Tests use a stand-in, so no window has to open.</summary>
 public interface IWindowService
 {
-    /// <summary>Asks a Yes/No question. Set <paramref name="defaultToNo"/> when Yes can lose the user's work.</summary>
-    bool Confirm(string title, string message, bool defaultToNo = false);
+    /// <summary>Shows a pop-up and returns true when its main button was chosen.</summary>
+    bool Ask(DialogSpec dialog);
 
     void ShowInfo(string title, string message);
 

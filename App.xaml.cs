@@ -9,6 +9,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        AppRestart.Received = RestartState.Parse(e.Args);
         ThemeManager.ApplyTheme(ThemeManager.LoadSavedTheme(), persist: false);
         DispatcherUnhandledException += (_, args) =>
         {

@@ -1,43 +1,38 @@
 <Window x:Class="WinSmoothPro.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:WinSmoothPro"
         Title="{Binding WindowTitle}"
         Icon="Assets/WinSmoothPro.ico"
-        Width="1140" Height="745"
-        MinWidth="940" MinHeight="560"
-        ResizeMode="CanResize"
+        Width="1140" Height="816" MinWidth="940" MinHeight="600"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource BgMainBrush}"
+        Background="{DynamicResource WindowBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
-        FontFamily="Segoe UI Variable, Segoe UI">
-
+        FontFamily="{StaticResource TextFont}"
+        UseLayoutRounding="True">
     <Window.InputBindings>
         <KeyBinding Key="Escape" Command="{Binding CancelCommand}"/>
+        <KeyBinding Key="F5" Command="{Binding ScanCommand}"/>
     </Window.InputBindings>
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="ShowWhen"/>
-        <Style x:Key="OptionIconBadge" TargetType="Border">
-            <Setter Property="Width" Value="34"/>
-            <Setter Property="Height" Value="34"/>
-            <Setter Property="CornerRadius" Value="9"/>
-            <Setter Property="Background" Value="{DynamicResource IconBadgeBgBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource IconBadgeBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Margin" Value="0,0,12,0"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
+
+        <Style x:Key="HeaderButton" TargetType="Button" BasedOn="{StaticResource GhostButton}">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
         </Style>
-        <!-- In a narrow window the header buttons show only their icon -->
-        <Style x:Key="HeaderLabel" TargetType="TextBlock">
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="6,0,0,0"/>
+
+        <!-- The labels go when the window is narrow; the icons and tooltips stay. -->
+        <Style x:Key="CompactHeaderButton" TargetType="Button" BasedOn="{StaticResource HeaderButton}">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Layout.IsNarrow}" Value="True">
-                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Setter Property="local:Ui.IsIconOnly" Value="True"/>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <!-- In a low window the gauges become plain numbers, which leaves room for the results -->
+
         <Style x:Key="HideWhenLow" TargetType="FrameworkElement">
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Layout.IsLow}" Value="True">
@@ -45,636 +40,422 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="LowGaugeValue" TargetType="TextBlock">
+
+        <Style x:Key="ShowWhenLow" TargetType="FrameworkElement">
             <Setter Property="Visibility" Value="Collapsed"/>
-            <Setter Property="FontSize" Value="16"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="HorizontalAlignment" Value="Center"/>
             <Style.Triggers>
                 <DataTrigger Binding="{Binding Layout.IsLow}" Value="True">
                     <Setter Property="Visibility" Value="Visible"/>
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!-- Off while the app runs as another account, because these would then clean that account. -->
+        <Style x:Key="OwnItemRow" TargetType="local:OptionRow" BasedOn="{StaticResource {x:Type local:OptionRow}}">
+            <Setter Property="IsEnabled" Value="{Binding Selection.IsUserItemsAllowed}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Selection.IsUserItemsAllowed}" Value="False">
+                    <Setter Property="IsDimmed" Value="True"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="Ring" TargetType="Path">
+            <Setter Property="Width" Value="84"/>
+            <Setter Property="Height" Value="84"/>
+            <Setter Property="Stretch" Value="None"/>
+            <Setter Property="StrokeThickness" Value="9"/>
+            <Setter Property="StrokeStartLineCap" Value="Round"/>
+            <Setter Property="StrokeEndLineCap" Value="Round"/>
+        </Style>
     </Window.Resources>
 
-    <Grid ClipToBounds="True" Background="{DynamicResource CanvasBackgroundBrush}">
-        <!-- Centered on wide monitors, so the text and its switch stay close together -->
-        <Grid Margin="20,16,20,20" MaxWidth="1600">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
+    <Grid>
+        <Grid x:Name="Root" ClipToBounds="True">
+            <Grid Margin="24,16,24,24" MaxWidth="1600">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
 
-            <!-- WINUI 3 FLUENT HEADER BAR -->
-            <Border Grid.Row="0" Padding="0,0,0,16" BorderBrush="{DynamicResource HeaderDividerBrush}" BorderThickness="0,0,0,1" Margin="0,0,0,16">
-                <Grid>
+                <!-- Header -->
+                <Grid Margin="0,0,0,16">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- App Emblem & Identity -->
-                    <Grid Margin="0,0,16,0" VerticalAlignment="Center">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.Column="0" Width="44" Height="44" CornerRadius="12"
-                                Background="{DynamicResource EmblemBgBrush}"
-                                BorderBrush="{DynamicResource FluentCardHighlightBorderBrush}"
-                                BorderThickness="1.4" Margin="0,0,14,0">
-                            <Path Data="M12,2 L4,5.5 V11.2 C4,16.6 7.8,21.5 12,23 C16.2,21.5 20,16.6 20,11.2 V5.5 L12,2 Z M10.6,15.6 L7.6,12.6 L8.9,11.3 L10.6,13 L15.2,8.4 L16.5,9.7 Z"
-                                  Fill="{DynamicResource EmblemGlyphBrush}" Width="22" Height="22" Stretch="Uniform"/>
-                        </Border>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="WinSmooth Pro" FontSize="18.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
-                                <Border Background="{DynamicResource BadgeAccentBgBrush}" BorderBrush="{DynamicResource BadgeAccentBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding VersionTag}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource BadgeAccentFgBrush}"/>
-                                </Border>
-                                <Button Command="{Binding ElevateCommand}" Content="{Binding Edition.BadgeText}" ToolTip="{Binding Edition.BadgeToolTip}" Margin="8,0,0,0" Padding="10,3.5">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource PillButton}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Edition.CanElevate}" Value="True">
-                                                    <Setter Property="Foreground" Value="{DynamicResource StatusWarnTextBrush}"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Edition.CanElevate}" Value="False">
-                                                    <Setter Property="Foreground" Value="{DynamicResource AccentLavenderBrush}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                            </WrapPanel>
-                            <TextBlock Text="Native Windows 10 &amp; 11 cleanup, browser cache &amp; memory utility" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,3,0,0" TextTrimming="CharacterEllipsis"/>
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- Right Controls: Theme Toggle + About + Profiles + WinUI 3 Segmented Mode Switch -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="BtnThemeToggle" Click="BtnThemeToggle_Click" AutomationProperties.Name="Switch light and dark theme" Style="{StaticResource PillButton}" Padding="11,7" Margin="0,0,8,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Path x:Name="IconThemeGlyph"
-                                      Stroke="{DynamicResource IconGlyphPrimaryBrush}"
-                                      StrokeThickness="1.7"
-                                      StrokeStartLineCap="Round"
-                                      StrokeEndLineCap="Round"
-                                      Fill="Transparent"
-                                      Width="13.5" Height="13.5" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="TxtThemeLabel" Text="Light" Style="{StaticResource HeaderLabel}"/>
-                            </StackPanel>
-                        </Button>
-                        <Button Command="{Binding ShowAboutCommand}" AutomationProperties.Name="About WinSmooth Pro" ToolTip="About WinSmooth Pro" Style="{StaticResource PillButton}" Padding="11,7" Margin="0,0,8,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z M11,10 H13 V17 H11 Z M11,7 H13 V9 H11 Z"
-                                      Fill="{DynamicResource IconGlyphSecondaryBrush}" Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock Text="About" Style="{StaticResource HeaderLabel}"/>
-                            </StackPanel>
-                        </Button>
-                        <Button Command="{Binding Update.UpdateCommand}" Visibility="{Binding Update.IsSupported, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="{Binding Update.ButtonDescription}" ToolTip="{Binding Update.ButtonDescription}" Style="{StaticResource PillButton}" Padding="11,7" Margin="0,0,8,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="M11,3 H13 V12 L16.5,8.5 L18,10 L12,16 L6,10 L7.5,8.5 L11,12 Z M4,18 H20 V20 H4 Z"
-                                      Fill="{DynamicResource IconGlyphSecondaryBrush}" Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding Update.ButtonText}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Button>
-                        <Button Command="{Binding ShowProfilesCommand}" AutomationProperties.Name="Show detected browser profiles" ToolTip="Show detected browser profiles" Style="{StaticResource PillButton}" Padding="11,7" Margin="0,0,10,0">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="M12,3 A4.5,4.5 0 1,0 12,12 A4.5,4.5 0 1,0 12,3 Z M3.5,21 C3.5,16.5 7,14 12,14 C17,14 20.5,16.5 20.5,21 Z"
-                                      Fill="{DynamicResource IconGlyphSecondaryBrush}" Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock Text="{Binding ProfilesText}" Style="{StaticResource HeaderLabel}"/>
-                            </StackPanel>
-                        </Button>
-                        <Border Background="{DynamicResource SegmentTrackBgBrush}" BorderBrush="{DynamicResource SegmentTrackBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="3">
-                            <StackPanel Orientation="Horizontal">
-                                <Button Command="{Binding ShowStandardCommand}" Content="Standard" BorderThickness="1" BorderBrush="Transparent" Padding="15,6.5">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource PillButton}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Selection.IsAdvancedMode}" Value="False">
-                                                    <Setter Property="Tag" Value="Selected"/>
-                                                    <Setter Property="Background" Value="{DynamicResource PrimaryMintGradient}"/>
-                                                    <Setter Property="Foreground" Value="#FFFFFF"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Selection.IsAdvancedMode}" Value="True">
-                                                    <Setter Property="Tag" Value="Tab"/>
-                                                    <Setter Property="Background" Value="Transparent"/>
-                                                    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                                <Button Command="{Binding ShowAdvancedCommand}" Content="Advanced" BorderThickness="1" BorderBrush="Transparent" Padding="15,6.5" Margin="3,0,0,0">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource PillButton}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding Selection.IsAdvancedMode}" Value="True">
-                                                    <Setter Property="Tag" Value="Selected"/>
-                                                    <Setter Property="Background" Value="{DynamicResource PrimaryMintGradient}"/>
-                                                    <Setter Property="Foreground" Value="#FFFFFF"/>
-                                                </DataTrigger>
-                                                <DataTrigger Binding="{Binding Selection.IsAdvancedMode}" Value="False">
-                                                    <Setter Property="Tag" Value="Tab"/>
-                                                    <Setter Property="Background" Value="Transparent"/>
-                                                    <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                            </StackPanel>
-                        </Border>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <!-- MAIN 2-COLUMN WORKSPACE -->
-            <Grid Grid.Row="1">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.28*"/>
-                    <ColumnDefinition Width="18"/>
-                    <ColumnDefinition Width="1*"/>
-                </Grid.ColumnDefinitions>
-
-                <!-- LEFT COLUMN: WinUI 3 SettingsCard Cleanup Options -->
-                <Border Grid.Column="0" Style="{StaticResource FluentCard}" Padding="18">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-
-                        <!-- Section Header -->
-                        <Grid Grid.Row="0" Margin="0,0,0,14">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Margin="0,0,12,0">
-                                <TextBlock Text="{Binding ModeTitle}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                <TextBlock Text="{Binding ModeDescription}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" TextTrimming="CharacterEllipsis"/>
-                            </StackPanel>
-                            <Border Grid.Column="1" VerticalAlignment="Center" Background="{DynamicResource BadgeCountBgBrush}" BorderBrush="{DynamicResource BadgeCountBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="11,4">
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentLabelBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                    <TextBlock Text="{Binding Selection.SelectedCountText}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource BadgeCountFgBrush}"/>
-                                </StackPanel>
-                            </Border>
-                        </Grid>
-
-                        <!-- Scrollable SettingsCard Checklist -->
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,6,0">
-                            <StackPanel>
-                                <CheckBox AutomationProperties.Name="Close all apps first" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.KillApps}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                            <Path Data="M4,5 H20 A1,1 0 0,1 21,6 V18 A1,1 0 0,1 20,19 H4 A1,1 0 0,1 3,18 V6 A1,1 0 0,1 4,5 Z M5,9 V17 H19 V9 Z"
-                                                  Fill="{DynamicResource IconGlyphPrimaryBrush}" Width="16" Height="16" Stretch="Uniform"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <WrapPanel Orientation="Horizontal">
-                                                <TextBlock Text="Close all apps first" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,0"/>
-                                                <Border Background="{DynamicResource BadgeWarnBgBrush}" BorderBrush="{DynamicResource BadgeWarnBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1" VerticalAlignment="Center">
-                                                    <TextBlock Text="Runs First" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource BadgeWarnFgBrush}"/>
-                                                </Border>
-                                            </WrapPanel>
-                                            <TextBlock Text="Save your work first. Closes every open and background app; Windows, security and driver programs keep running." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </CheckBox>
-
-                                <CheckBox AutomationProperties.Name="Windows temporary folders" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.NormalTemp}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                            <Path Data="M3,6 A2,2 0 0,1 5,4 H9.5 L11.5,6 H19 A2,2 0 0,1 21,8 V18 A2,2 0 0,1 19,20 H5 A2,2 0 0,1 3,18 Z"
-                                                  Fill="{DynamicResource IconGlyphSecondaryBrush}" Width="16" Height="16" Stretch="Uniform"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="Windows temporary folders" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="Cleans your Temp folder and the Windows ones. Files in use and very recent files are kept." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </CheckBox>
-
-                                <CheckBox AutomationProperties.Name="All internet browsers cache" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.Browsers}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                            <Path Data="M12,2 A10,10 0 1,0 12,22 A10,10 0 1,0 12,2 Z M4.6,9 H19.4 M4.6,15 H19.4 M12,2 C9.2,5 9.2,19 12,22 C14.8,19 14.8,5 12,2 Z"
-                                                  Stroke="{DynamicResource IconGlyphPrimaryBrush}" StrokeThickness="1.6" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="All internet browsers cache" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="Chrome, Edge, Brave, Vivaldi, Opera &amp; Firefox. Passwords and bookmarks stay intact." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </CheckBox>
-
-                                <CheckBox AutomationProperties.Name="App and developer caches" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.AppCaches}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                            <Path Data="M12,3 L21,7.5 L12,12 L3,7.5 Z M3,12 L12,16.5 L21,12 M3,16.5 L12,21 L21,16.5"
-                                                  Stroke="{DynamicResource IconGlyphPrimaryBrush}" StrokeThickness="1.6" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="App &amp; developer caches" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="Claude, Discord, Teams, NuGet, npm, pip, uv and similar. Logins and chats stay intact; apps may start slower once." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </CheckBox>
-
-                                <CheckBox Visibility="{Binding Selection.IsStandardMode, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Quick DNS flush" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.QuickDns}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                            <Path Data="M13,2 L4,14 H11 L10,22 L20,10 H13 Z"
-                                                  Fill="{DynamicResource IconGlyphPrimaryBrush}" Width="15" Height="15" Stretch="Uniform"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="Quick DNS flush" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="Clears the Windows DNS cache. Newer Windows versions allow this only for Administrators." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </CheckBox>
-
-                                <CheckBox Visibility="{Binding Selection.IsStandardMode, Converter={StaticResource ShowWhen}}" AutomationProperties.Name="Quick memory trim" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.QuickRam}">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                            <Path Data="M13,2 L4,14 H11 L10,22 L20,10 H13 Z"
-                                                  Fill="{DynamicResource IconGlyphPrimaryBrush}" Width="15" Height="15" Stretch="Uniform"/>
-                                        </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                            <TextBlock Text="Quick memory trim" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                            <TextBlock Text="Optional. Frees memory for a moment; apps may reload it and feel slower." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </CheckBox>
-
-                                <!-- ADVANCED MODE ONLY PANEL -->
-                                <StackPanel Visibility="{Binding Selection.IsAdvancedMode, Converter={StaticResource ShowWhen}}" Margin="0,8,0,0">
-                                    <Grid Margin="2,4,2,10">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border Width="3" Height="13" CornerRadius="1.5" Background="{DynamicResource PrimaryMintGradient}" Margin="0,0,8,0"/>
-                                            <TextBlock Text="ADVANCED ENGINE &amp; DEEP SYSTEM" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentLabelBrush}" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                            <Button Content="Select all" Command="{Binding SelectAllCommand}" Style="{StaticResource PillButton}" Padding="9,4" FontSize="10.5" Margin="0,0,5,0"/>
-                                            <Button Content="Clear" Command="{Binding ClearAllCommand}" Style="{StaticResource PillButton}" Padding="9,4" FontSize="10.5" Margin="0,0,5,0"/>
-                                            <Button Content="Reset" Command="{Binding ResetDefaultsCommand}" Style="{StaticResource PillButton}" Padding="9,4" FontSize="10.5"/>
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <CheckBox AutomationProperties.Name="Detailed system file cleanup" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.DetailedSystem}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                                <Path Data="M12,8 A4,4 0 1,0 12,16 A4,4 0 1,0 12,8 Z M19.4,13 A7.5,7.5 0 0,0 19.4,11 L21.4,9.5 L19.4,6 L17.1,7 A7.5,7.5 0 0,0 15.3,6 L15,3.5 H11 L10.7,6 A7.5,7.5 0 0,0 8.9,7 L6.6,6 L4.6,9.5 L6.6,11 A7.5,7.5 0 0,0 6.6,13 L4.6,14.5 L6.6,18 L8.9,17 A7.5,7.5 0 0,0 10.7,18 L11,20.5 H15 L15.3,18 A7.5,7.5 0 0,0 17.1,17 L19.4,18 L21.4,14.5 Z"
-                                                      Stroke="{DynamicResource IconGlyphSecondaryBrush}" StrokeThickness="1.4" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="Detailed system file cleanup" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="Error reports and crash dumps, yours and the whole PC's. Some of them need Administrator rights." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </CheckBox>
-
-                                    <CheckBox Visibility="{Binding Edition.IsDesktopEdition, Converter={StaticResource ShowWhen}}" IsEnabled="{Binding Selection.IsProtectedCachesAllowed}" AutomationProperties.Name="Prefetch and Windows Update cache" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.ProtectedCaches}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                                <Path Data="M12,8 A4,4 0 1,0 12,16 A4,4 0 1,0 12,8 Z M19.4,13 A7.5,7.5 0 0,0 19.4,11 L21.4,9.5 L19.4,6 L17.1,7 A7.5,7.5 0 0,0 15.3,6 L15,3.5 H11 L10.7,6 A7.5,7.5 0 0,0 8.9,7 L6.6,6 L4.6,9.5 L6.6,11 A7.5,7.5 0 0,0 6.6,13 L4.6,14.5 L6.6,18 L8.9,17 A7.5,7.5 0 0,0 10.7,18 L11,20.5 H15 L15.3,18 A7.5,7.5 0 0,0 17.1,17 L19.4,18 L21.4,14.5 Z"
-                                                      Stroke="{DynamicResource IconGlyphSecondaryBrush}" StrokeThickness="1.4" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="Prefetch &amp; Windows Update cache" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="{Binding Edition.ProtectedCachesDescription}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </CheckBox>
-
-                                    <CheckBox AutomationProperties.Name="Memory cleaner" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.StandbyMemory}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                                <Path Data="M7,7 H17 V17 H7 Z M9,2 V5 M15,2 V5 M9,19 V22 M15,19 V22 M2,9 H5 M2,15 H5 M19,9 H22 M19,15 H22"
-                                                      Stroke="{DynamicResource IconGlyphPrimaryBrush}" StrokeThickness="1.7" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <WrapPanel Orientation="Horizontal">
-                                                    <TextBlock Text="{Binding Edition.MemoryCleanerTitle}" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,0"/>
-                                                    <Border Background="{DynamicResource BadgeMemoryBgBrush}" BorderBrush="{DynamicResource BadgeMemoryBorderBrush}" BorderThickness="1" CornerRadius="5" Padding="6,1" VerticalAlignment="Center">
-                                                        <TextBlock Text="Memory" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource BadgeMemoryFgBrush}"/>
-                                                    </Border>
-                                                </WrapPanel>
-                                                <TextBlock Text="{Binding Edition.MemoryCleanerDescription}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </CheckBox>
-
-                                    <CheckBox AutomationProperties.Name="Graphics shader cache" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.ShaderThumb}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                                <Path Data="M12,3 L14.5,9.5 L21,12 L14.5,14.5 L12,21 L9.5,14.5 L3,12 L9.5,9.5 Z"
-                                                      Fill="{DynamicResource IconGlyphSecondaryBrush}" Width="15" Height="15" Stretch="Uniform"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="Graphics shader cache" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="Clears DirectX, NVIDIA, AMD and Intel shader caches. Games and apps build them again." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </CheckBox>
-
-                                    <CheckBox AutomationProperties.Name="DNS flush" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.DnsFlush}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                                <Path Data="M4,12 A8,8 0 0,1 18.2,7 M20,12 A8,8 0 0,1 5.8,17 M16,7 H19 V4 M8,17 H5 V20"
-                                                      Stroke="{DynamicResource IconGlyphPrimaryBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="DNS flush" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="Clears the Windows DNS cache and checks the result. Newer Windows versions allow this only for Administrators." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </CheckBox>
-
-                                    <CheckBox AutomationProperties.Name="Recycle Bin" Style="{StaticResource ModernCheckBox}" IsChecked="{Binding Selection.RecycleBin}">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <Border Grid.Column="0" Style="{StaticResource OptionIconBadge}">
-                                                <Path Data="M5,7 H19 M9,7 V5 H15 V7 M7,7 L8,19 H16 L17,7"
-                                                      Stroke="{DynamicResource IconGlyphSecondaryBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"/>
-                                            </Border>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="Recycle Bin" FontWeight="SemiBold" FontSize="12.5" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                                <TextBlock Text="Permanently empties discarded items across all drives." FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                            </StackPanel>
-                                        </Grid>
-                                    </CheckBox>
-                                </StackPanel>
-                            </StackPanel>
-                        </ScrollViewer>
-
-                        <!-- Privacy Guarantee Card (Visible in Standard Mode) -->
-                        <Border Visibility="{Binding Selection.IsStandardMode, Converter={StaticResource ShowWhen}}" Grid.Row="2" Background="{DynamicResource HeroSpotlightBrush}" BorderBrush="{DynamicResource HeroSpotlightBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="14,11" Margin="0,10,0,0">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-                                <Border Grid.Column="0" Width="30" Height="30" CornerRadius="8" Background="{DynamicResource BadgeAccentBgBrush}" BorderBrush="{DynamicResource BadgeAccentBorderBrush}" BorderThickness="1" Margin="0,0,12,0" VerticalAlignment="Center">
-                                    <Path Data="M12,2 L4,5.5 V11.2 C4,16.5 7.8,21.2 12,22.8 C16.2,21.2 20,16.5 20,11.2 V5.5 Z"
-                                          Stroke="{DynamicResource IconGlyphPrimaryBrush}" StrokeThickness="1.6" Fill="Transparent" Width="15" Height="15" Stretch="Uniform"/>
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="Local-first privacy &amp; protected OS guardrails" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentHighlightTextBrush}"/>
-                                    <TextBlock Text="Runs locally with zero telemetry. Core Windows services stay protected, and bookmarks &amp; passwords remain untouched."
-                                               FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </Grid>
-                </Border>
-
-                <!-- RIGHT COLUMN: Dual Radial Telemetry, Cleanup Preview & Action Dock -->
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <!-- LIVE TELEMETRY RADIAL GAUGE CARD -->
-                    <Border Grid.Row="0" Style="{StaticResource FluentCard}" Padding="16,15" Margin="0,0,0,14">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,12" Style="{StaticResource HideWhenLow}">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentLabelBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
-                                    <TextBlock Text="LIVE SYSTEM TELEMETRY" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentLabelBrush}"/>
-                                </StackPanel>
-                                <TextBlock Text="2s refresh" FontSize="10.5" Foreground="{DynamicResource TextSubtleBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
-                            </Grid>
-
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="12"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-
-                                <!-- RAM Radial Gauge Tile -->
-                                <Border Grid.Column="0" Background="{DynamicResource BgWellBrush}" BorderBrush="{DynamicResource BgWellBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,12">
-                                    <StackPanel HorizontalAlignment="Center">
-                                        <Grid Width="84" Height="84" HorizontalAlignment="Center" Style="{StaticResource HideWhenLow}">
-                                            <Ellipse Width="75" Height="75" Stroke="{DynamicResource RingTrackBrush}" StrokeThickness="7"/>
-                                            <Path Data="{Binding Telemetry.RamArc}" Width="84" Height="84" Stretch="None" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
-                                                <Path.Style>
-                                                    <Style TargetType="Path">
-                                                        <Setter Property="Stroke" Value="{DynamicResource RamRingGradient}"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Telemetry.IsRamHigh}" Value="True">
-                                                                <Setter Property="Stroke" Value="{DynamicResource WarnRingGradient}"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Path.Style>
-                                            </Path>
-                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                                <TextBlock Text="{Binding Telemetry.RamPercentText}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <TextBlock Text="RAM" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentLabelBrush}" HorizontalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Grid>
-                                        <TextBlock Text="{Binding Telemetry.RamPercentText}" Foreground="{DynamicResource TextPrimaryBrush}" Style="{StaticResource LowGaugeValue}"/>
-                                        <TextBlock Text="System Memory" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,8,0,2"/>
-                                        <TextBlock Text="{Binding Telemetry.RamFreeText}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
-                                </Border>
-
-                                <!-- Disk Radial Gauge Tile -->
-                                <Border Grid.Column="2" Background="{DynamicResource BgWellBrush}" BorderBrush="{DynamicResource BgWellBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,12">
-                                    <StackPanel HorizontalAlignment="Center">
-                                        <Grid Width="84" Height="84" HorizontalAlignment="Center" Style="{StaticResource HideWhenLow}">
-                                            <Ellipse Width="75" Height="75" Stroke="{DynamicResource RingTrackBrush}" StrokeThickness="7"/>
-                                            <Path Data="{Binding Telemetry.DiskArc}" Width="84" Height="84" Stretch="None" StrokeThickness="7" StrokeStartLineCap="Round" StrokeEndLineCap="Round">
-                                                <Path.Style>
-                                                    <Style TargetType="Path">
-                                                        <Setter Property="Stroke" Value="{DynamicResource DiskRingGradient}"/>
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Telemetry.IsDiskHigh}" Value="True">
-                                                                <Setter Property="Stroke" Value="{DynamicResource WarnRingGradient}"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </Path.Style>
-                                            </Path>
-                                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                                <TextBlock Text="{Binding Telemetry.DiskPercentText}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center"/>
-                                                <TextBlock Text="{Binding Telemetry.DriveCode}" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource AccentSoftBlueBrush}" HorizontalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Grid>
-                                        <TextBlock Text="{Binding Telemetry.DiskPercentText}" Foreground="{DynamicResource TextPrimaryBrush}" Style="{StaticResource LowGaugeValue}"/>
-                                        <TextBlock Text="{Binding Telemetry.DiskLabel}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,8,0,2"/>
-                                        <TextBlock Text="{Binding Telemetry.DiskFreeText}" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                                    </StackPanel>
-                                </Border>
-                            </Grid>
-
-                            <Button Command="{Binding QuickMemoryCommand}" Visibility="{Binding Selection.IsAdvancedMode, Converter={StaticResource ShowWhen}}"
-                                    Style="{StaticResource SecondaryDarkButton}" Margin="0,12,0,0" Padding="12,8" FontSize="12"
-                                    Content="{Binding Edition.QuickMemoryText}"/>
-                        </StackPanel>
+                    <Border Width="40" Height="40" CornerRadius="8" Margin="0,0,12,0" Background="{DynamicResource EmblemBrush}">
+                        <Path Data="{StaticResource ShieldGeometry}" Fill="{DynamicResource OnEmblemBrush}" Width="21" Height="21" Stretch="Uniform"/>
                     </Border>
 
-                    <!-- CLEANUP PREVIEW HERO CARD -->
-                    <Border Grid.Row="1" Style="{StaticResource FluentCard}" Padding="16,15" Margin="0,0,0,14">
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Style="{StaticResource HeadingText}" Text="WinSmooth Pro" TextWrapping="NoWrap"/>
+                        <TextBlock Style="{StaticResource CaptionText}" Text="{Binding VersionTag}"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Style="{StaticResource SegmentTrack}" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton Style="{StaticResource SegmentButton}" GroupName="Mode" Content="Standard"
+                                             IsChecked="{Binding Selection.IsStandardMode}" IsEnabled="{Binding Operation.IsFree}"/>
+                                <RadioButton Style="{StaticResource SegmentButton}" GroupName="Mode" Content="Advanced"
+                                             IsChecked="{Binding Selection.IsAdvancedMode}" IsEnabled="{Binding Operation.IsFree}"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- The label says when a new version is ready, so it stays in a narrow window. -->
+                        <Button Style="{StaticResource HeaderButton}" local:Ui.Icon="&#xE896;"
+                                Content="{Binding Update.ButtonText}" Command="{Binding Update.UpdateCommand}"
+                                Visibility="{Binding Update.IsSupported, Converter={StaticResource ShowWhen}}"
+                                AutomationProperties.Name="{Binding Update.ButtonDescription}" ToolTip="{Binding Update.ButtonDescription}"/>
+                        <Button x:Name="BtnTheme" Style="{StaticResource CompactHeaderButton}" Click="Theme_Click"
+                                AutomationProperties.Name="Switch light and dark theme"/>
+                        <Button Style="{StaticResource CompactHeaderButton}" local:Ui.Icon="&#xE9F9;" Content="Log" Click="Log_Click"
+                                AutomationProperties.Name="View activity log" ToolTip="View activity log"/>
+                        <Button Style="{StaticResource CompactHeaderButton}" local:Ui.Icon="&#xE946;" Content="About" Click="About_Click"
+                                AutomationProperties.Name="About WinSmooth Pro" ToolTip="About WinSmooth Pro"/>
+                    </StackPanel>
+                </Grid>
+
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.42*"/>
+                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- What to clean -->
+                    <Border Style="{StaticResource Card}">
                         <Grid>
                             <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <!-- Header Row with Live Status Pill -->
-                            <Grid Grid.Row="0" Margin="0,0,0,12">
-                                <TextBlock Text="CLEANUP PREVIEW" FontSize="10.5" FontWeight="Bold" Foreground="{DynamicResource AccentLabelBrush}" VerticalAlignment="Center"/>
-                                <Border HorizontalAlignment="Right" Background="{DynamicResource StatusPillBgBrush}" BorderBrush="{DynamicResource StatusPillBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="9,3">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Ellipse Width="6" Height="6" VerticalAlignment="Center" Margin="0,0,6,0">
-                                            <Ellipse.Style>
-                                                <Style TargetType="Ellipse">
-                                                    <Setter Property="Fill" Value="{DynamicResource StatusDotIdleBrush}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Operation.HasRun}" Value="True">
-                                                            <Setter Property="Fill" Value="{DynamicResource StatusDotReadyBrush}"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding Operation.IsBusy}" Value="True">
-                                                            <Setter Property="Fill" Value="{DynamicResource StatusDotBusyBrush}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Ellipse.Style>
-                                        </Ellipse>
-                                        <TextBlock Text="{Binding Operation.StatusText}" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}"/>
-                                    </StackPanel>
-                                </Border>
+                            <Grid Margin="20,14,12,10">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource HeadingText}" Text="What to clean"/>
+                                    <TextBlock Style="{StaticResource CaptionText}" Text="{Binding Selection.SelectedCountText}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            IsEnabled="{Binding Operation.IsFree}"
+                                            Visibility="{Binding Selection.IsAdvancedMode, Converter={StaticResource ShowWhen}}">
+                                    <Button Style="{StaticResource GhostButton}" Content="Select all" Command="{Binding SelectAllCommand}"/>
+                                    <Button Style="{StaticResource GhostButton}" Content="Clear" Command="{Binding ClearAllCommand}"/>
+                                    <Button Style="{StaticResource GhostButton}" Content="Reset" Command="{Binding ResetDefaultsCommand}"/>
+                                </StackPanel>
                             </Grid>
 
-                            <!-- Fills the card when there is room, and scrolls as one part when the window is small -->
-                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-                            <Grid MinHeight="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="*"/>
-                                </Grid.RowDefinitions>
+                            <Border Grid.Row="1" Margin="20,0,20,12" Padding="14,6,6,6" CornerRadius="6"
+                                    Background="{DynamicResource NoticeBrush}"
+                                    Visibility="{Binding Edition.CanElevate, Converter={StaticResource ShowWhen}}">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource TonalButton}" FontSize="12" Padding="12,5"
+                                            Content="Restart as Administrator" Command="{Binding ElevateCommand}"/>
+                                    <TextBlock Style="{StaticResource IconText}" Text="&#xEA18;" Margin="0,0,12,0"/>
+                                    <TextBlock Style="{StaticResource CaptionText}" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,12,0"
+                                               Text="Some files can only be cleaned with Administrator rights."/>
+                                </DockPanel>
+                            </Border>
 
-                                <!-- Spotlight Metric Banner -->
-                                <Border Grid.Row="0" Background="{DynamicResource HeroSpotlightBrush}" BorderBrush="{DynamicResource HeroSpotlightBorderBrush}" BorderThickness="1" CornerRadius="11" Padding="13,11" Margin="0,0,0,10">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Preview.Title}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
-                                        <TextBlock Text="{Binding Preview.Description}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            <Border Grid.Row="2" BorderBrush="{DynamicResource LineBrush}">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="BorderThickness" Value="0,1"/>
+                                        <Style.Triggers>
+                                            <!-- Without the line below the list, the rows stop short of the card's edge. -->
+                                            <DataTrigger Binding="{Binding Layout.IsLow}" Value="True">
+                                                <Setter Property="BorderThickness" Value="0,1,0,0"/>
+                                                <Setter Property="Margin" Value="0,0,0,6"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <StackPanel Margin="0,2" IsEnabled="{Binding Operation.IsFree}">
+                                        <local:OptionRow Style="{StaticResource OwnItemRow}" Icon="&#xECAA;" Title="Close apps first"
+                                                         Description="Save your work first. Windows and security programs keep running."
+                                                         Amount="{Binding Sizes.Apps}" IsChecked="{Binding Selection.KillApps}"/>
+                                        <local:OptionRow Icon="&#xE8B7;" Title="Windows temporary files"
+                                                         Description="Files in use and very recent files are kept."
+                                                         Amount="{Binding Sizes.Temp}" IsChecked="{Binding Selection.NormalTemp}"/>
+                                        <local:OptionRow Style="{StaticResource OwnItemRow}" Icon="&#xE774;" Title="Browser caches"
+                                                         Description="{Binding BrowsersText}"
+                                                         Amount="{Binding Sizes.Browser}" IsChecked="{Binding Selection.Browsers}"/>
+                                        <local:OptionRow Style="{StaticResource OwnItemRow}" Icon="&#xE81E;" Title="App and developer caches"
+                                                         Description="Discord, Teams, NuGet, npm and more. Logins and chats stay."
+                                                         Amount="{Binding Sizes.App}" IsChecked="{Binding Selection.AppCaches}"/>
+
+                                        <StackPanel Visibility="{Binding Selection.IsStandardMode, Converter={StaticResource ShowWhen}}">
+                                            <local:OptionRow Icon="&#xE968;" Title="DNS cache"
+                                                             Description="Newer Windows versions allow this only for Administrators."
+                                                             IsChecked="{Binding Selection.QuickDns}"/>
+                                            <local:OptionRow Icon="&#xE950;" Title="Memory trim"
+                                                             Description="Frees memory for a moment. Apps may feel slower at first."
+                                                             IsChecked="{Binding Selection.QuickRam}"/>
+                                            <local:NavRow Icon="&#xE712;" Title="More options" Padding="11,9,23,9"
+                                                          Description="Error reports, shader cache, Recycle Bin and more."
+                                                          TrailingIcon="&#xE76C;" Command="{Binding ShowAdvancedCommand}"/>
+                                        </StackPanel>
+
+                                        <StackPanel Visibility="{Binding Selection.IsAdvancedMode, Converter={StaticResource ShowWhen}}">
+                                            <TextBlock Style="{StaticResource TitleText}" Foreground="{DynamicResource AccentTextBrush}" Text="Advanced" Margin="20,18,20,4"/>
+                                            <local:OptionRow Icon="&#xE9D9;" Title="Error reports and crash dumps"
+                                                             Description="Some of them can only be deleted by an Administrator."
+                                                             Amount="{Binding Sizes.Detailed}" IsChecked="{Binding Selection.DetailedSystem}"/>
+                                            <local:OptionRow Icon="&#xE777;" Title="Prefetch and Windows Update cache"
+                                                             Description="Apps may start slower. Updates may download again."
+                                                             IsChecked="{Binding Selection.ProtectedCaches}"
+                                                             IsEnabled="{Binding Selection.IsProtectedCachesAllowed}"
+                                                             Visibility="{Binding Edition.IsDesktopEdition, Converter={StaticResource ShowWhen}}">
+                                                <local:OptionRow.Style>
+                                                    <Style TargetType="local:OptionRow" BasedOn="{StaticResource {x:Type local:OptionRow}}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Selection.IsProtectedCachesAllowed}" Value="False">
+                                                                <Setter Property="IsDimmed" Value="True"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Edition.CanElevate}" Value="True">
+                                                                <Setter Property="Amount" Value="{x:Static local:MainWindow.NeedsAdministrator}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </local:OptionRow.Style>
+                                            </local:OptionRow>
+                                            <local:OptionRow Icon="&#xE950;" Title="Memory cleaner"
+                                                             Description="{Binding Edition.MemoryCleanerDescription}"
+                                                             IsChecked="{Binding Selection.StandbyMemory}"/>
+                                            <local:OptionRow Style="{StaticResource OwnItemRow}" Icon="&#xE7F4;" Title="Graphics shader cache"
+                                                             Description="DirectX, NVIDIA, AMD and Intel. Games and apps build it again."
+                                                             Amount="{Binding Sizes.Shader}" IsChecked="{Binding Selection.ShaderThumb}"/>
+                                            <local:OptionRow Icon="&#xE968;" Title="DNS cache"
+                                                             Description="Newer Windows versions allow this only for Administrators."
+                                                             IsChecked="{Binding Selection.DnsFlush}"/>
+                                            <local:OptionRow Style="{StaticResource OwnItemRow}" Icon="&#xE74D;" Title="Recycle Bin"
+                                                             Description="Permanently deletes its items on all drives."
+                                                             Amount="{Binding Sizes.RecycleBin}" IsChecked="{Binding Selection.RecycleBin}"/>
+                                        </StackPanel>
                                     </StackPanel>
-                                </Border>
+                                </ScrollViewer>
+                            </Border>
 
-                                <!-- Detail Breakdown Well -->
-                                <Border Grid.Row="1" Background="{DynamicResource BgWellBrush}" BorderBrush="{DynamicResource BgWellBorderBrush}" BorderThickness="1" CornerRadius="11" Padding="13,10">
-                                    <TextBlock Text="{Binding Preview.Details}"
-                                               FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" LineHeight="20" TextWrapping="Wrap"/>
-                                </Border>
-                            </Grid>
-                            </ScrollViewer>
-
-                            <!-- Progress Dock -->
-                            <StackPanel Grid.Row="2" Visibility="{Binding Operation.IsBusy, Converter={StaticResource ShowWhen}}" Margin="0,12,0,0">
-                                <Grid Margin="0,0,0,6">
-                                    <TextBlock Text="{Binding Operation.StepText}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
-                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding Operation.PercentText}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentLavenderBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                                        <Button Command="{Binding CancelCommand}" Style="{StaticResource PillButton}" Content="Cancel" Padding="10,2.5" FontSize="10.5"/>
-                                    </StackPanel>
-                                </Grid>
-                                <ProgressBar Style="{StaticResource FluentProgressBar}" Minimum="0" Maximum="100" Value="{Binding Operation.ProgressValue, Mode=OneWay}" IsIndeterminate="{Binding Operation.IsIndeterminate}"/>
+                            <StackPanel Grid.Row="3" Orientation="Horizontal" Margin="20,10" Style="{StaticResource HideWhenLow}">
+                                <TextBlock Style="{StaticResource IconText}" Foreground="{DynamicResource TextMutedBrush}" Text="&#xE72E;" Margin="0,0,8,0"/>
+                                <TextBlock Style="{StaticResource CaptionText}" Text="Runs only on this PC. No tracking."/>
                             </StackPanel>
                         </Grid>
                     </Border>
 
-                    <!-- ACTION DOCK -->
-                    <StackPanel Grid.Row="2">
-                        <Button Command="{Binding ScanCommand}" AutomationProperties.Name="Scan selected" Style="{StaticResource PrimaryMintButton}" Margin="0,0,0,8">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="M10.5,3 A7.5,7.5 0 1,0 10.5,18 A7.5,7.5 0 1,0 10.5,3 Z M16,16 L21,21"
-                                      Stroke="#FFFFFF" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" Width="14" Height="14" Stretch="Uniform" Margin="0,0,8,0"/>
-                                <TextBlock Text="Scan selected" VerticalAlignment="Center"/>
+                    <Grid Grid.Column="2">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Result and main buttons -->
+                        <Border CornerRadius="8" BorderThickness="1" Padding="20,18,20,20"
+                                Background="{DynamicResource HeroBrush}" BorderBrush="{DynamicResource HeroBorderBrush}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <StackPanel x:Name="ResultHead">
+                                    <TextBlock x:Name="ResultTitle" Style="{StaticResource HeadingText}" FontSize="28"
+                                               Text="{Binding Preview.Title, NotifyOnTargetUpdated=True}" TargetUpdated="ResultTitle_Updated"
+                                               AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock Style="{StaticResource BodyText}" Text="{Binding Preview.Description}" Margin="0,4,0,16"/>
+                                </StackPanel>
+
+                                <ScrollViewer x:Name="ResultBody" Grid.Row="1" VerticalScrollBarVisibility="Auto" Focusable="False">
+                                    <ScrollViewer.Style>
+                                        <Style TargetType="ScrollViewer">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Operation.IsBusy}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ScrollViewer.Style>
+                                    <StackPanel>
+                                        <!-- After a scan: the size bar and one line for each group. -->
+                                        <StackPanel Visibility="{Binding Sizes.IsReady, Converter={StaticResource ShowWhen}}">
+                                            <Grid Height="8" Margin="0,0,0,14">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="{Binding Sizes.TempShare}"/>
+                                                    <ColumnDefinition Width="{Binding Sizes.BrowserShare}"/>
+                                                    <ColumnDefinition Width="{Binding Sizes.AppShare}"/>
+                                                    <ColumnDefinition Width="{Binding Sizes.SystemShare}"/>
+                                                    <ColumnDefinition Width="{Binding Sizes.RecycleShare}"/>
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" CornerRadius="4" Margin="0,0,2,0" Background="{DynamicResource TempShareBrush}"/>
+                                                <Border Grid.Column="1" CornerRadius="4" Margin="0,0,2,0" Background="{DynamicResource BrowserShareBrush}"/>
+                                                <Border Grid.Column="2" CornerRadius="4" Margin="0,0,2,0" Background="{DynamicResource AppShareBrush}"/>
+                                                <Border Grid.Column="3" CornerRadius="4" Margin="0,0,2,0" Background="{DynamicResource SystemShareBrush}"/>
+                                                <Border Grid.Column="4" CornerRadius="4" Margin="0,0,2,0" Background="{DynamicResource RecycleShareBrush}"/>
+                                            </Grid>
+                                            <local:ShareRow Title="Windows temporary files" Amount="{Binding Sizes.Temp}" Dot="{DynamicResource TempShareBrush}"/>
+                                            <local:ShareRow Title="Browser caches" Amount="{Binding Sizes.Browser}" Dot="{DynamicResource BrowserShareBrush}"/>
+                                            <local:ShareRow Title="App and developer caches" Amount="{Binding Sizes.App}" Dot="{DynamicResource AppShareBrush}"/>
+                                            <local:ShareRow Title="System files" Amount="{Binding Sizes.System}" Dot="{DynamicResource SystemShareBrush}"/>
+                                            <local:ShareRow Title="Recycle Bin" Amount="{Binding Sizes.RecycleBin}" Dot="{DynamicResource RecycleShareBrush}"/>
+                                        </StackPanel>
+
+                                        <!-- Otherwise: numbered steps or the lines of a result. -->
+                                        <ItemsControl ItemsSource="{Binding Preview.Rows}" Focusable="False"
+                                                      Visibility="{Binding Sizes.IsNotReady, Converter={StaticResource ShowWhen}}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="{DynamicResource HeroLineBrush}" BorderThickness="0,1,0,0" Padding="0,14">
+                                                        <DockPanel>
+                                                            <TextBlock x:Name="Value" DockPanel.Dock="Right" Style="{StaticResource TitleText}" Text="{Binding Value}" Margin="12,0,0,0" MaxWidth="180" TextAlignment="Right"/>
+                                                            <Border x:Name="Step" Width="26" Height="26" CornerRadius="13" Margin="0,0,12,0" Background="{DynamicResource StepBadgeBrush}">
+                                                                <TextBlock Style="{StaticResource CaptionText}" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextBrush}"
+                                                                           HorizontalAlignment="Center" VerticalAlignment="Center" Text="{Binding Number}"/>
+                                                            </Border>
+                                                            <TextBlock Style="{StaticResource BodyText}" Text="{Binding Name}" VerticalAlignment="Center"/>
+                                                        </DockPanel>
+                                                    </Border>
+                                                    <DataTemplate.Triggers>
+                                                        <DataTrigger Binding="{Binding Number}" Value="">
+                                                            <Setter TargetName="Step" Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding Value}" Value="">
+                                                            <Setter TargetName="Value" Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </DataTemplate.Triggers>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </ScrollViewer>
+
+                                <StackPanel Grid.Row="1" VerticalAlignment="Top" Visibility="{Binding Operation.IsBusy, Converter={StaticResource ShowWhen}}">
+                                    <DockPanel Margin="0,8,0,10">
+                                        <TextBlock DockPanel.Dock="Right" Style="{StaticResource TitleText}" Text="{Binding Operation.PercentText}" Margin="12,0,0,0"/>
+                                        <TextBlock Style="{StaticResource BodyText}" Text="{Binding Operation.StepText}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                    <ProgressBar AutomationProperties.Name="Progress" Minimum="0" Maximum="100"
+                                                 Value="{Binding Operation.ProgressValue, Mode=OneWay}"
+                                                 IsIndeterminate="{Binding Operation.IsIndeterminate, Mode=OneWay}"/>
+                                </StackPanel>
+
+                                <Button x:Name="BtnCancel" Grid.Row="2" Style="{StaticResource TonalButton}" Margin="0,16,0,0"
+                                        Content="Cancel" Command="{Binding CancelCommand}"
+                                        Visibility="{Binding Operation.IsBusy, Converter={StaticResource ShowWhen}}"/>
+
+                                <StackPanel x:Name="Actions" Grid.Row="2" Margin="0,16,0,0">
+                                    <StackPanel.Style>
+                                        <Style TargetType="StackPanel">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Operation.IsBusy}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </StackPanel.Style>
+                                    <StackPanel Visibility="{Binding Sizes.IsNotReady, Converter={StaticResource ShowWhen}}">
+                                        <Button Style="{StaticResource PrimaryButton}" local:Ui.Icon="&#xE721;" Content="Scan" Command="{Binding ScanCommand}"/>
+                                        <Button Style="{StaticResource TonalButton}" local:Ui.Icon="&#xEA99;" Content="Review and clean" Command="{Binding CleanCommand}" Margin="0,8,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Visibility="{Binding Sizes.IsReady, Converter={StaticResource ShowWhen}}">
+                                        <Button Style="{StaticResource PrimaryButton}" local:Ui.Icon="&#xEA99;" Content="Review and clean" Command="{Binding CleanCommand}"/>
+                                        <Button Style="{StaticResource TonalButton}" local:Ui.Icon="&#xE72C;" Content="Scan again" Command="{Binding ScanCommand}" Margin="0,8,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- Memory and disk -->
+                        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="20,16" Margin="0,16,0,0">
+                            <StackPanel>
+                                <StackPanel Style="{StaticResource HideWhenLow}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <DockPanel>
+                                            <Viewbox Width="40" Height="40" Margin="0,0,12,0">
+                                                <Grid Width="84" Height="84">
+                                                    <Ellipse Width="77" Height="77" StrokeThickness="9" Stroke="{DynamicResource RingTrackBrush}"/>
+                                                    <Path Data="{Binding Telemetry.RamArc}">
+                                                        <Path.Style>
+                                                            <Style TargetType="Path" BasedOn="{StaticResource Ring}">
+                                                                <Setter Property="Stroke" Value="{DynamicResource MemoryRingBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Telemetry.IsRamHigh}" Value="True">
+                                                                        <Setter Property="Stroke" Value="{DynamicResource WarningRingBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Path.Style>
+                                                    </Path>
+                                                </Grid>
+                                            </Viewbox>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Style="{StaticResource TitleText}" Text="Memory"/>
+                                                    <TextBlock Style="{StaticResource TitleText}" Text="{Binding Telemetry.RamPercentText}" Margin="8,0,0,0"/>
+                                                </StackPanel>
+                                                <TextBlock Style="{StaticResource CaptionText}" Text="{Binding Telemetry.RamFreeText}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </DockPanel>
+
+                                        <DockPanel Grid.Column="2">
+                                            <Viewbox Width="40" Height="40" Margin="0,0,12,0">
+                                                <Grid Width="84" Height="84">
+                                                    <Ellipse Width="77" Height="77" StrokeThickness="9" Stroke="{DynamicResource RingTrackBrush}"/>
+                                                    <Path Data="{Binding Telemetry.DiskArc}">
+                                                        <Path.Style>
+                                                            <Style TargetType="Path" BasedOn="{StaticResource Ring}">
+                                                                <Setter Property="Stroke" Value="{DynamicResource DiskRingBrush}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Telemetry.IsDiskHigh}" Value="True">
+                                                                        <Setter Property="Stroke" Value="{DynamicResource WarningRingBrush}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Path.Style>
+                                                    </Path>
+                                                </Grid>
+                                            </Viewbox>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Style="{StaticResource TitleText}" Text="Disk"/>
+                                                    <TextBlock Style="{StaticResource TitleText}" Text="{Binding Telemetry.DiskPercentText}" Margin="8,0,0,0"/>
+                                                </StackPanel>
+                                                <TextBlock Style="{StaticResource CaptionText}" Text="{Binding Telemetry.DiskFreeText}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Grid>
+
+                                    <Button Style="{StaticResource TonalButton}" Content="Free up memory now" Margin="0,16,0,0" Padding="12,7"
+                                            Command="{Binding QuickMemoryCommand}"
+                                            Visibility="{Binding Selection.IsAdvancedMode, Converter={StaticResource ShowWhen}}"/>
+                                </StackPanel>
+
+                                <StackPanel Orientation="Horizontal" Style="{StaticResource ShowWhenLow}">
+                                    <TextBlock Style="{StaticResource CaptionText}" Text="Memory"/>
+                                    <TextBlock Style="{StaticResource CaptionText}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" Text="{Binding Telemetry.RamPercentText}" Margin="8,0,20,0"/>
+                                    <TextBlock Style="{StaticResource CaptionText}" Text="Disk"/>
+                                    <TextBlock Style="{StaticResource CaptionText}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" Text="{Binding Telemetry.DiskPercentText}" Margin="8,0,0,0"/>
+                                </StackPanel>
                             </StackPanel>
-                        </Button>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="8"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <Button Grid.Column="0" Command="{Binding CleanCommand}" AutomationProperties.Name="Review and clean" Style="{StaticResource SecondaryDarkButton}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Path Data="M12,3 L14.2,9.2 L20.5,11.5 L14.2,13.8 L12,20 L9.8,13.8 L3.5,11.5 L9.8,9.2 Z"
-                                          Fill="{DynamicResource IconGlyphPrimaryBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Review and clean" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Grid.Column="2" Click="BtnViewLog_Click" AutomationProperties.Name="View log" Style="{StaticResource PillButton}" Padding="14,10">
-                                <StackPanel Orientation="Horizontal">
-                                    <Path Data="M5,4 H19 V20 H5 Z M8,8 H16 M8,12 H16 M8,16 H13"
-                                          Stroke="{DynamicResource IconGlyphSecondaryBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0"/>
-                                    <TextBlock Text="View log" VerticalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
-                        </Grid>
-                    </StackPanel>
+                        </Border>
+                    </Grid>
                 </Grid>
             </Grid>
         </Grid>
+
+        <!-- Dims the window while a pop-up is open. -->
+        <Border x:Name="Scrim" Background="{DynamicResource ScrimBrush}" Visibility="Collapsed"/>
     </Grid>
 </Window>

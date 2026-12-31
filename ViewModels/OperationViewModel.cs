@@ -6,10 +6,12 @@ namespace WinSmoothPro.ViewModels;
 public sealed partial class OperationViewModel : ObservableObject
 {
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFree))]
     public partial bool IsBusy { get; private set; }
 
     /// <summary>True while the review question is open.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFree))]
     public partial bool IsConfirming { get; set; }
 
     /// <summary>True from the first operation on, which gives the status dot its color.</summary>
@@ -17,7 +19,7 @@ public sealed partial class OperationViewModel : ObservableObject
     public partial bool HasRun { get; private set; }
 
     [ObservableProperty]
-    public partial string StatusText { get; private set; } = "Idle";
+    public partial string StatusText { get; private set; } = "Ready";
 
     [ObservableProperty]
     public partial double ProgressValue { get; private set; }

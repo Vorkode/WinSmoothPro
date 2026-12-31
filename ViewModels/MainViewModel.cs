@@ -23,31 +23,32 @@ public sealed partial class MainViewModel : ObservableObject
         _browsers = CleanupEngine.DetectInstalledBrowsers();
         Update = new UpdateViewModel(window, Operation, Log);
         Selection.IsProtectedCachesAllowed = Edition.IsProtectedCachesAllowed;
-        Selection.PropertyChanged += (_, e) =>
+        Selection.PropertyChanged += (_, _) =>
         {
-            if (e.PropertyName == nameof(Selection.IsAdvancedMode))
-            {
-                OnPropertyChanged(nameof(ModeTitle));
-                OnPropertyChanged(nameof(ModeDescription));
-            }
-
             UpdateCommands();
+            // The old total does not match the new selection.
+            if (_lastScan is not null && Operation.IsFree)
+            {
+                ShowSelectionChanged();
+            }
         };
         Operation.PropertyChanged += (_, _) => UpdateCommands();
         RefreshTelemetry();
+        if (AppRestart.Received is RestartState state)
+        {
+            Restore(state, AppRestart.CurrentUserSid);
+        }
     }
 
     public string WindowTitle { get; } = $"{AppInfo.DisplayName} — Windows 10 & 11 Optimizer";
 
     public string VersionTag { get; } = AppInfo.VersionTag;
 
-    public string ProfilesText => $"Profiles: {_browsers.Count}";
-
-    public string ModeTitle => Selection.IsAdvancedMode ? "Advanced cleanup" : "Routine cleanup";
-
-    public string ModeDescription => Selection.IsAdvancedMode
-        ? Edition.AdvancedDescription
-        : "Safe everyday cleanup for smooth, responsive Windows";
+    public string BrowsersText => !Selection.IsUserItemsAllowed
+        ? "Off, because the app runs as another account."
+        : _browsers.Count == 0
+            ? "No supported browser was found."
+            : $"{string.Join(", ", _browsers.Select(browser => browser.Name))}. Passwords and bookmarks stay.";
 
     public EditionViewModel Edition { get; } = new(AppRuntime.IsStoreEdition, SystemTelemetry.IsAdministrator());
 
@@ -65,6 +66,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public UpdateViewModel Update { get; }
 
+    public ScanSizes Sizes { get; } = new();
+
     private bool IsFree => Operation.IsFree;
 
     private bool CanRun => IsFree && Selection.SelectedCount > 0;
@@ -78,25 +81,56 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>Stops a running operation because the window is closing.</summary>
     public void Stop() => _cancellation?.Cancel();
 
+    /// <summary>Takes over the mode and switches of the copy that restarted the app as Administrator.</summary>
+    public void Restore(RestartState state, string currentUserSid)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        Selection.Restore(state.IsAdvancedMode, state.Switches);
+        if (state.UserSid == currentUserSid)
+        {
+            return;
+        }
+
+        const string title = "Running as another account";
+        const string explanation =
+            "Windows opened this copy with a different administrator account. Cleaning your own items here would " +
+            "clean that account's files instead, so these are switched off: close apps, browser caches, app and " +
+            "developer caches, graphics shader cache and Recycle Bin.\n\nTo clean them, open WinSmooth Pro normally.";
+        Selection.IsUserItemsAllowed = false;
+        OnPropertyChanged(nameof(BrowsersText));
+        Preview.Show(title, explanation, PreviewViewModel.FirstSteps);
+        Log.Add("Running as another account: your own items are switched off.");
+        _window.ShowWarning(title, explanation);
+    }
+
     [RelayCommand(CanExecute = nameof(CanRun))]
     private Task ScanAsync() => RunAsync(
         "Scan",
-        "Scanning...",
+        "Scanning",
         "Starting the scan...",
-        "Measuring the selected items. Nothing is deleted.",
+        "Only measuring. Nothing is deleted.",
         hasPercent: true,
         async token =>
         {
             Log.Add($"Scan started: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-            _lastScan = await CleanupEngine.ScanAsync(Selection.BuildOptions(_browsers), ShowProgress(), token);
-            ScanSummary summary = ScanSummary.From(_lastScan);
-            Preview.Show(summary.Title, summary.Description, summary.Details);
+            CleanupOptions options = Selection.BuildOptions(_browsers);
+            ScanReport scan = await CleanupEngine.ScanAsync(options, ShowProgress(), token);
+            ScanSummary summary = ScanSummary.From(scan, options);
             Log.Add(summary.LogMessage);
+            if (options != Selection.BuildOptions(_browsers))
+            {
+                ShowSelectionChanged();
+                return;
+            }
+
+            _lastScan = scan;
+            Sizes.Show(scan, options, Edition.CanElevate);
+            Preview.Show(summary.Title, summary.Description, summary.Rows);
         },
-        whenCancelled: () => Preview.Show(
+        whenCancelled: _ => Preview.Show(
             "Scan cancelled",
-            "The scan was stopped before completion. Nothing was deleted.",
-            "Run Scan selected again to see the results."));
+            "The scan was stopped before the end. Nothing was deleted.",
+            [new ResultRow("Press Scan to measure again.")]));
 
     [RelayCommand(CanExecute = nameof(CanRun))]
     private async Task CleanAsync()
@@ -104,56 +138,65 @@ public sealed partial class MainViewModel : ObservableObject
         CleanupOptions options = Selection.BuildOptions(_browsers);
         if (options.CleanProtectedCaches && CleanupEngine.IsWindowsUpdateInstalling())
         {
-            _window.ShowWarning(AppInfo.DisplayName,
-                "Windows appears to be installing updates. Untick \"Prefetch & Windows Update cache\" or try again later.");
+            Ask(Dialogs.WindowsIsUpdating());
             return;
         }
 
-        if (CleanupConfirmation.IsRequired(options) && !ConfirmCleanup(options))
+        if (!Ask(Dialogs.Clean(options, Sizes)))
         {
             return;
         }
 
+        long estimate = _lastScan?.TotalBytes ?? 0;
         await RunAsync(
             "Cleanup",
-            "Optimizing...",
+            "Cleaning",
             "Starting the cleanup...",
-            "Cleaning the selected items. You can cancel at any time.",
+            "You can cancel at any time.",
             hasPercent: true,
             async token =>
             {
                 Log.Add($"Cleanup started: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
                 CleanReport report = await CleanupEngine.ExecuteCleanAsync(
-                    options, ShowProgress(), _lastScan?.TotalBytes ?? 0, ConfirmForceCloseAsync, token);
-                _lastScan = null;
-                CleanSummary summary = CleanSummary.From(report);
-                Preview.Show(summary.Title, summary.Description, summary.Details);
-                AddToLog(report);
+                    options, ShowProgress(), estimate, ConfirmForceCloseAsync, token);
+                ShowCleanResult(report, isCancelled: false);
             },
-            whenCancelled: () => Preview.Show(
-                "Cleanup cancelled",
-                "The cleanup was stopped. Apps already closed and files already deleted stay that way.",
-                "Run Scan selected to see what is left."));
+            whenCancelled: ShowCancelledCleanup);
+    }
+
+    /// <summary>Shows what a cancelled cleanup had already done.</summary>
+    public void ShowCancelledCleanup(OperationCanceledException cancelled)
+    {
+        if (cancelled is CleanupCancelledException partial)
+        {
+            ShowCleanResult(partial.PartialReport, isCancelled: true);
+            return;
+        }
+
+        Preview.Show(
+            "Cleanup stopped",
+            "It was stopped before any files were deleted. Apps that already closed stay closed.",
+            [new ResultRow("Press Scan to see what can be cleaned.")]);
     }
 
     [RelayCommand(CanExecute = nameof(IsFree))]
     private Task QuickMemoryAsync() => RunAsync(
         "Memory cleanup",
-        "Cleaning RAM...",
+        "Freeing memory",
         Edition.QuickMemoryStep,
-        "Freeing memory that idle apps do not need.",
+        "This takes a few seconds.",
         hasPercent: false,
         async token =>
         {
             MemoryCleanResult result = await NativeMemoryEngine.CleanMemoryAsync(Edition.IsDesktopEdition, token);
-            QuickStandbySummary summary = QuickStandbySummary.From(result, !Edition.IsDesktopEdition);
-            Preview.Show(summary.Title, summary.Description, summary.Details);
+            QuickStandbySummary summary = QuickStandbySummary.From(result, !Edition.IsDesktopEdition, Edition.CanElevate);
+            Preview.Show(summary.Title, summary.Description, summary.Rows);
             Log.Add(summary.LogMessage);
         },
-        whenCancelled: () => Preview.Show(
-            "Memory cleanup cancelled",
-            "Memory cleanup was stopped before completion.",
-            "Memory that was already freed stays free. No files were changed."));
+        whenCancelled: _ => Preview.Show(
+            "Memory cleanup stopped",
+            "Memory that was already freed stays free. No files were changed.",
+            [new ResultRow("Press Scan to measure files.")]));
 
     [RelayCommand(CanExecute = nameof(CanCancel))]
     private void Cancel()
@@ -163,15 +206,13 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(IsFree))]
-    private void ShowStandard() => Selection.IsAdvancedMode = false;
-
-    [RelayCommand(CanExecute = nameof(IsFree))]
     private void ShowAdvanced() => Selection.IsAdvancedMode = true;
 
     [RelayCommand(CanExecute = nameof(CanElevate))]
     private void Elevate()
     {
-        if (AppRestart.TryStartAsAdministrator())
+        var state = new RestartState(AppRestart.CurrentUserSid, Selection.IsAdvancedMode, Selection.SwitchesOn);
+        if (AppRestart.TryStartAsAdministrator(state))
         {
             _window.CloseApp();
         }
@@ -186,30 +227,8 @@ public sealed partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void ResetDefaults() => Selection.ResetDefaults();
 
-    [RelayCommand]
-    private void ShowAbout() => _window.ShowInfo(
-        "About WinSmooth Pro",
-        $"{AppInfo.DisplayName} ({(Edition.IsDesktopEdition ? "Desktop Edition" : "Microsoft Store Edition")})\n" +
-        "Built on .NET 10.0 LTS (WPF) for Windows 10 & 11\n\n" +
-        "Copyright (C) 2026 Vorkode\n\n" +
-        "This program comes with ABSOLUTELY NO WARRANTY. It is free software under the GNU GPL v3.\n\n" +
-        "Source code: https://github.com/Vorkode/WinSmoothPro\n" +
-        "Privacy policy: https://github.com/Vorkode/WinSmoothPro/blob/main/PRIVACY.md\n" +
-        "Third-party licenses: https://github.com/Vorkode/WinSmoothPro/blob/main/THIRD-PARTY-LICENSES.md");
-
-    [RelayCommand]
-    private void ShowProfiles()
-    {
-        string profiles = _browsers.Count > 0
-            ? string.Join("\n", _browsers.Select(browser => $"• {browser.Name} ({browser.BasePath})"))
-            : "No supported browsers detected.";
-        _window.ShowInfo(
-            "WinSmooth Pro — Browser Profiles",
-            $"Detected Browser Profiles (Cache Only — Logins & Bookmarks Stay Safe):\n\n{profiles}");
-    }
-
     /// <summary>Runs one operation at a time, and handles cancelling and unexpected errors the same way for all.</summary>
-    private async Task RunAsync(string name, string status, string firstStep, string description, bool hasPercent, Func<CancellationToken, Task> work, Action whenCancelled)
+    private async Task RunAsync(string name, string status, string firstStep, string description, bool hasPercent, Func<CancellationToken, Task> work, Action<OperationCanceledException> whenCancelled)
     {
         if (!IsFree)
         {
@@ -219,21 +238,22 @@ public sealed partial class MainViewModel : ObservableObject
         Exception? error = null;
         using var cancellation = new CancellationTokenSource();
         _cancellation = cancellation;
+        ForgetScan();
         Operation.Begin(status, firstStep, hasPercent, canCancel: true);
-        Preview.Show(status, description, "The result appears here when it is finished.");
+        Preview.Show(status, description, [new ResultRow("The result appears here when it is finished.")]);
         try
         {
             await work(cancellation.Token);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException ex)
         {
-            whenCancelled();
-            Log.Add($"{name} cancelled by user.");
+            whenCancelled(ex);
+            Log.Add($"{name} cancelled.");
         }
         catch (Exception ex)
         {
             error = ex;
-            Preview.Show($"{name} did not finish", "An unexpected error stopped it.", "The run log has the details.");
+            Preview.Show($"{name} did not finish", "An unexpected error stopped it.", [new ResultRow("The run log has the details.")]);
             Log.Add($"{name} failed: {ex.GetType().Name}: {ex.Message}");
         }
         finally
@@ -258,12 +278,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
     });
 
-    private bool ConfirmCleanup(CleanupOptions options)
+    private bool Ask(DialogSpec dialog)
     {
         Operation.IsConfirming = true;
         try
         {
-            return _window.Confirm($"{AppInfo.DisplayName} — Review & Confirm", CleanupConfirmation.BuildPrompt(options));
+            return _window.Ask(dialog);
         }
         finally
         {
@@ -274,8 +294,27 @@ public sealed partial class MainViewModel : ObservableObject
     private Task<bool> ConfirmForceCloseAsync(IReadOnlyList<string> openApps) => _window.AskFromBackgroundAsync(() =>
     {
         Log.Add($"Still open after being asked to close: {string.Join(", ", openApps)}");
-        return _window.Confirm($"{AppInfo.DisplayName} — Apps Still Open", CleanupConfirmation.ForceClosePrompt, defaultToNo: true);
+        return _window.Ask(Dialogs.AppsStillOpen(openApps));
     });
+
+    private void ForgetScan()
+    {
+        _lastScan = null;
+        Sizes.Clear();
+    }
+
+    private void ShowSelectionChanged()
+    {
+        ForgetScan();
+        Preview.Show("Selection changed", "Scan again to see the new total.", PreviewViewModel.FirstSteps);
+    }
+
+    private void ShowCleanResult(CleanReport report, bool isCancelled)
+    {
+        CleanSummary summary = CleanSummary.From(report, isCancelled);
+        Preview.Show(summary.Title, summary.Description, summary.Rows);
+        AddToLog(report);
+    }
 
     private void AddToLog(CleanReport report)
     {
@@ -300,7 +339,7 @@ public sealed partial class MainViewModel : ObservableObject
             Log.AddDiagnostic("Skipped item", "Skipped", $"{item.Path} — reason: {item.Reason}");
         }
 
-        Log.Add($"Cleanup completed in {report.Duration.TotalSeconds:0.0} seconds.");
+        Log.Add($"Cleanup ran for {report.Duration.TotalSeconds:0.0} seconds.");
     }
 
     private void UpdateCommands()
@@ -309,7 +348,6 @@ public sealed partial class MainViewModel : ObservableObject
         CleanCommand.NotifyCanExecuteChanged();
         QuickMemoryCommand.NotifyCanExecuteChanged();
         CancelCommand.NotifyCanExecuteChanged();
-        ShowStandardCommand.NotifyCanExecuteChanged();
         ShowAdvancedCommand.NotifyCanExecuteChanged();
         ElevateCommand.NotifyCanExecuteChanged();
         Update.UpdateCommand.NotifyCanExecuteChanged();

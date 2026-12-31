@@ -12,11 +12,6 @@ public enum AppTheme
 
 public static class ThemeManager
 {
-    private const string DarkUri = "Themes/DarkTheme.xaml";
-    private const string LightUri = "Themes/LightTheme.xaml";
-
-    private static ResourceDictionary? _activeDictionary;
-
     public static AppTheme CurrentTheme { get; private set; } = AppTheme.Dark;
 
     public static bool IsDark => CurrentTheme == AppTheme.Dark;
@@ -38,9 +33,9 @@ public static class ThemeManager
                 return ParseTheme(File.ReadAllText(path));
             }
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Fall back to default Dark theme if preference cannot be read.
+            // The default theme is used when the choice cannot be read.
         }
 
         return AppTheme.Dark;
@@ -52,26 +47,16 @@ public static class ThemeManager
 
         if (Application.Current is Application app)
         {
-            var next = new ResourceDictionary
+            // Windows high contrast wins over the chosen theme. The palette is the first dictionary in App.xaml.
+            string palette = SystemParameters.HighContrast ? "Contrast" : theme.ToString();
+            app.Resources.MergedDictionaries[0] = new ResourceDictionary
             {
-                Source = new Uri(theme == AppTheme.Light ? LightUri : DarkUri, UriKind.Relative)
+                Source = new Uri($"/WinSmoothPro;component/Themes/{palette}Theme.xaml", UriKind.Relative)
             };
-
-            if (_activeDictionary is not null)
-            {
-                app.Resources.MergedDictionaries.Remove(_activeDictionary);
-            }
-            else if (app.Resources.MergedDictionaries.Count > 0)
-            {
-                app.Resources.MergedDictionaries.RemoveAt(0);
-            }
-
-            app.Resources.MergedDictionaries.Insert(0, next);
-            _activeDictionary = next;
 
             foreach (Window window in app.Windows)
             {
-                WindowHelper.ApplyWindowTheme(window, IsDark);
+                WindowHelper.ApplyWindowTheme(window);
             }
         }
 
@@ -83,8 +68,7 @@ public static class ThemeManager
         ThemeChanged?.Invoke(theme);
     }
 
-    public static void ToggleTheme() =>
-        ApplyTheme(IsDark ? AppTheme.Light : AppTheme.Dark, persist: true);
+    public static void ToggleTheme() => ApplyTheme(IsDark ? AppTheme.Light : AppTheme.Dark);
 
     private static string GetPreferencePath()
     {
@@ -97,17 +81,12 @@ public static class ThemeManager
         try
         {
             string path = GetPreferencePath();
-            string? dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-
+            _ = Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, theme.ToString());
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Ignore preference write failures in restricted environments.
+            // The choice is then only kept until the app closes.
         }
     }
 }

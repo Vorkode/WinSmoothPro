@@ -14,6 +14,12 @@ public sealed record ProcessCloseReport(IReadOnlyList<string> Closed, IReadOnlyL
 
 public sealed record UserAppList(IReadOnlyList<string> Open, IReadOnlyList<string> Background);
 
+/// <summary>Closing was cancelled after apps had been asked to close. It carries what had closed by then.</summary>
+public sealed class AppCloseCancelledException(ProcessCloseReport partialReport, CancellationToken token) : OperationCanceledException(token)
+{
+    public ProcessCloseReport PartialReport { get; } = partialReport;
+}
+
 /// <summary>Closes the apps a user started. Windows, security, driver and accessibility programs are left alone.</summary>
 public static partial class ProcessManager
 {
@@ -162,46 +168,59 @@ public static partial class ProcessManager
             string[] requested = [.. before.Apps.Open, .. before.Apps.Background];
 
             before.Windows.ForEach(AppWindows.RequestClose);
-            await WaitUntilAsync(() => TakeSnapshot().Windows.Count == 0, WindowTimeout, cancellationToken).ConfigureAwait(false);
-
-            bool force = false;
-            IReadOnlyList<string> stillOpen = TakeSnapshot().Apps.Open;
-            if (stillOpen.Count > 0 && confirmForceClose is not null)
+            try
             {
-                force = await confirmForceClose(stillOpen).ConfigureAwait(false);
-                if (!force)
-                {
-                    throw new OperationCanceledException("Cleanup was cancelled because apps are still open.");
-                }
-            }
+                await WaitUntilAsync(() => TakeSnapshot().Windows.Count == 0, WindowTimeout, cancellationToken).ConfigureAwait(false);
 
-            // Apps may still be saving after their window closes, so give them time to exit by themselves.
-            HashSet<int> closing = [.. before.Processes.Where(app => app.HasWindow).Select(app => app.Id)];
-            await WaitUntilAsync(
-                () => !TakeSnapshot().Processes.Any(app => !app.HasWindow && closing.Contains(app.Id)),
-                ExitTimeout,
-                cancellationToken).ConfigureAwait(false);
-
-            // Two passes, because some apps start a helper again when they are stopped.
-            for (int pass = 0; pass < 2; pass++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                List<AppProcess> targets = [.. TakeSnapshot().Processes.Where(app => force || !app.HasWindow)];
-                if (targets.Count == 0)
+                bool force = false;
+                IReadOnlyList<string> stillOpen = TakeSnapshot().Apps.Open;
+                if (stillOpen.Count > 0 && confirmForceClose is not null)
                 {
-                    break;
+                    force = await confirmForceClose(stillOpen).ConfigureAwait(false);
+                    if (!force)
+                    {
+                        // The user chose not to force the open apps to close.
+                        throw new OperationCanceledException(cancellationToken);
+                    }
                 }
 
-                targets.ForEach(Stop);
-                await Task.Delay(TimeSpan.FromMilliseconds(700), cancellationToken).ConfigureAwait(false);
+                // Apps may still be saving after their window closes, so give them time to exit by themselves.
+                HashSet<int> closing = [.. before.Processes.Where(app => app.HasWindow).Select(app => app.Id)];
+                await WaitUntilAsync(
+                    () => !TakeSnapshot().Processes.Any(app => !app.HasWindow && closing.Contains(app.Id)),
+                    ExitTimeout,
+                    cancellationToken).ConfigureAwait(false);
+
+                // Two passes, because some apps start a helper again when they are stopped.
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    List<AppProcess> targets = [.. TakeSnapshot().Processes.Where(app => force || !app.HasWindow)];
+                    if (targets.Count == 0)
+                    {
+                        break;
+                    }
+
+                    targets.ForEach(Stop);
+                    await Task.Delay(TimeSpan.FromMilliseconds(700), cancellationToken).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                throw new AppCloseCancelledException(Report(requested), cancellationToken);
             }
 
-            UserAppList after = TakeSnapshot().Apps;
-            var running = new HashSet<string>([.. after.Open, .. after.Background], StringComparer.OrdinalIgnoreCase);
-            return new ProcessCloseReport(
-                [.. requested.Where(name => !running.Contains(name))],
-                [.. running.Order(StringComparer.OrdinalIgnoreCase)]);
+            return Report(requested);
         });
+    }
+
+    private static ProcessCloseReport Report(string[] requested)
+    {
+        UserAppList after = TakeSnapshot().Apps;
+        var running = new HashSet<string>([.. after.Open, .. after.Background], StringComparer.OrdinalIgnoreCase);
+        return new ProcessCloseReport(
+            [.. requested.Where(name => !running.Contains(name))],
+            [.. running.Order(StringComparer.OrdinalIgnoreCase)]);
     }
 
     private static async Task WaitUntilAsync(Func<bool> isDone, TimeSpan timeout, CancellationToken cancellationToken)

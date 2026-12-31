@@ -9,17 +9,14 @@ namespace WinSmoothPro.ViewModels;
 /// <summary>The cleanup options the user has switched on.</summary>
 public sealed partial class CleanupSelectionViewModel : ObservableObject
 {
-    [ObservableProperty]
-    public partial bool KillApps { get; set; } = true;
+    public bool KillApps { get; set => SetProperty(ref field, value && IsUserItemsAllowed); } = true;
 
     [ObservableProperty]
     public partial bool NormalTemp { get; set; } = true;
 
-    [ObservableProperty]
-    public partial bool Browsers { get; set; } = true;
+    public bool Browsers { get; set => SetProperty(ref field, value && IsUserItemsAllowed); } = true;
 
-    [ObservableProperty]
-    public partial bool AppCaches { get; set; } = true;
+    public bool AppCaches { get; set => SetProperty(ref field, value && IsUserItemsAllowed); } = true;
 
     [ObservableProperty]
     public partial bool QuickDns { get; set; } = true;
@@ -33,26 +30,71 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
     [ObservableProperty]
     public partial bool StandbyMemory { get; set; }
 
-    [ObservableProperty]
-    public partial bool ShaderThumb { get; set; }
+    public bool ShaderThumb { get; set => SetProperty(ref field, value && IsUserItemsAllowed); }
 
     [ObservableProperty]
     public partial bool DnsFlush { get; set; } = true;
 
-    [ObservableProperty]
-    public partial bool RecycleBin { get; set; }
+    public bool RecycleBin { get; set => SetProperty(ref field, value && IsUserItemsAllowed); }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStandardMode))]
     public partial bool IsAdvancedMode { get; set; }
 
-    public bool IsStandardMode => !IsAdvancedMode;
+    /// <summary>The Standard choice. Clearing it does nothing, because choosing Advanced does that.</summary>
+    public bool IsStandardMode
+    {
+        get => !IsAdvancedMode;
+        set
+        {
+            if (value)
+            {
+                IsAdvancedMode = false;
+            }
+        }
+    }
 
     [ObservableProperty]
     public partial bool IsProtectedCachesAllowed { get; set; } = true;
 
     /// <summary>Stays off while the app does not run as Administrator.</summary>
     public bool ProtectedCaches { get; set => SetProperty(ref field, value && IsProtectedCachesAllowed); }
+
+    /// <summary>False when the app runs as another account, because these items would then clean that account.</summary>
+    [ObservableProperty]
+    public partial bool IsUserItemsAllowed { get; set; } = true;
+
+    public CleanupSwitches SwitchesOn =>
+        (KillApps ? CleanupSwitches.KillApps : 0) |
+        (NormalTemp ? CleanupSwitches.NormalTemp : 0) |
+        (Browsers ? CleanupSwitches.Browsers : 0) |
+        (AppCaches ? CleanupSwitches.AppCaches : 0) |
+        (QuickDns ? CleanupSwitches.QuickDns : 0) |
+        (QuickRam ? CleanupSwitches.QuickRam : 0) |
+        (DetailedSystem ? CleanupSwitches.DetailedSystem : 0) |
+        (ProtectedCaches ? CleanupSwitches.ProtectedCaches : 0) |
+        (StandbyMemory ? CleanupSwitches.StandbyMemory : 0) |
+        (ShaderThumb ? CleanupSwitches.ShaderThumb : 0) |
+        (DnsFlush ? CleanupSwitches.DnsFlush : 0) |
+        (RecycleBin ? CleanupSwitches.RecycleBin : 0);
+
+    /// <summary>Sets the mode and every switch. Options that are not allowed stay off.</summary>
+    public void Restore(bool isAdvancedMode, CleanupSwitches on)
+    {
+        IsAdvancedMode = isAdvancedMode;
+        KillApps = on.HasFlag(CleanupSwitches.KillApps);
+        NormalTemp = on.HasFlag(CleanupSwitches.NormalTemp);
+        Browsers = on.HasFlag(CleanupSwitches.Browsers);
+        AppCaches = on.HasFlag(CleanupSwitches.AppCaches);
+        QuickDns = on.HasFlag(CleanupSwitches.QuickDns);
+        QuickRam = on.HasFlag(CleanupSwitches.QuickRam);
+        DetailedSystem = on.HasFlag(CleanupSwitches.DetailedSystem);
+        ProtectedCaches = on.HasFlag(CleanupSwitches.ProtectedCaches);
+        StandbyMemory = on.HasFlag(CleanupSwitches.StandbyMemory);
+        ShaderThumb = on.HasFlag(CleanupSwitches.ShaderThumb);
+        DnsFlush = on.HasFlag(CleanupSwitches.DnsFlush);
+        RecycleBin = on.HasFlag(CleanupSwitches.RecycleBin);
+    }
 
     public int SelectedCount => new[] { KillApps, NormalTemp, Browsers, AppCaches }
         .Concat(IsAdvancedMode
@@ -115,13 +157,26 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         QuickRamTrimOnly: !IsAdvancedMode && QuickRam,
         Browsers: browsers,
         CleanProtectedCaches: IsAdvancedMode && ProtectedCaches,
-        CleanAppCaches: AppCaches);
+        CleanAppCaches: AppCaches,
+        SkipUserFolders: !IsUserItemsAllowed);
 
     partial void OnIsProtectedCachesAllowedChanged(bool value)
     {
         if (!value)
         {
             ProtectedCaches = false;
+        }
+    }
+
+    partial void OnIsUserItemsAllowedChanged(bool value)
+    {
+        if (!value)
+        {
+            KillApps = false;
+            Browsers = false;
+            AppCaches = false;
+            ShaderThumb = false;
+            RecycleBin = false;
         }
     }
 

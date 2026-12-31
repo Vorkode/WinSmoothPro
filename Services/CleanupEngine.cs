@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -31,7 +32,10 @@ public sealed record CleanupOptions(
     bool QuickRamTrimOnly,
     List<BrowserProfileInfo> Browsers,
     bool CleanProtectedCaches = false,
-    bool CleanAppCaches = false);
+    bool CleanAppCaches = false,
+    // Set when the app runs under another account than the person's own, for example elevated with a different
+    // administrator. That account's folders and Recycle Bin are then left out.
+    bool SkipUserFolders = false);
 
 public sealed record ScanReport(
     long NormalTempBytes,
@@ -39,9 +43,12 @@ public sealed record ScanReport(
     long DetailedSystemBytes,
     long ShaderThumbBytes,
     List<string> RunningUserApps,
-    long AppCacheBytes = 0)
+    long AppCacheBytes = 0,
+    long RecycleBinBytes = 0,
+    bool NormalTempBlocked = false,
+    bool DetailedSystemBlocked = false)
 {
-    public long TotalBytes => NormalTempBytes + BrowserCacheBytes + DetailedSystemBytes + ShaderThumbBytes + AppCacheBytes;
+    public long TotalBytes => NormalTempBytes + BrowserCacheBytes + DetailedSystemBytes + ShaderThumbBytes + AppCacheBytes + RecycleBinBytes;
 }
 
 public sealed record CleanReport(
@@ -61,16 +68,16 @@ public sealed record CleanReport(
 
 public sealed record CleanupOperationResult(string Operation, string Status, string Detail, TimeSpan Duration);
 public sealed record SkippedCleanupItem(string Path, string Reason);
+public sealed record FolderSize(long Bytes, bool Blocked);
+
+/// <summary>A cleanup that was cancelled after it started. It carries what was already done.</summary>
+public sealed class CleanupCancelledException(CleanReport partialReport, CancellationToken token) : OperationCanceledException(token)
+{
+    public CleanReport PartialReport { get; } = partialReport;
+}
 
 public static partial class CleanupEngine
 {
-    private const uint SherbNoConfirmation = 0x00000001;
-    private const uint SherbNoProgressUi = 0x00000002;
-    private const uint SherbNoSound = 0x00000004;
-
-    [LibraryImport("shell32.dll", EntryPoint = "SHEmptyRecycleBinW", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial uint SHEmptyRecycleBin(IntPtr hwnd, string? pszRootPath, uint dwFlags);
-
     [LibraryImport("dnsapi.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DnsFlushResolverCache();
@@ -86,13 +93,7 @@ public static partial class CleanupEngine
 
     private static readonly string[] FirefoxCacheSubdirs = ["cache2", "startupCache", "thumbnails"];
 
-    private static readonly EnumerationOptions SafeEnumOpts = new()
-    {
-        AttributesToSkip = FileAttributes.ReparsePoint,
-        IgnoreInaccessible = true
-    };
-
-    // Used while cleaning, so a folder that Windows blocks is reported instead of silently skipped.
+    // A folder that Windows blocks must be reported, so inaccessible folders are not skipped silently.
     private static readonly EnumerationOptions StrictEnumOpts = new()
     {
         AttributesToSkip = FileAttributes.ReparsePoint,
@@ -100,6 +101,26 @@ public static partial class CleanupEngine
     };
 
     private readonly record struct CleanTarget(string Path, DateTime? CutoffUtc = null);
+
+    private enum ScanGroup { Temp, Browser, App, System, Shader }
+
+    private sealed class CleanTally
+    {
+        public long Freed;
+        public int Deleted;
+        public int Skipped;
+        public int Blocked;
+        public List<SkippedCleanupItem> SkippedItems { get; } = [];
+
+        public void Skip(string path, string reason)
+        {
+            Skipped++;
+            if (SkippedItems.Count < 100)
+            {
+                SkippedItems.Add(new(path, reason));
+            }
+        }
+    }
 
     public static List<BrowserProfileInfo> DetectInstalledBrowsers()
     {
@@ -153,13 +174,7 @@ public static partial class CleanupEngine
     // Reads the same Windows list as the PowerShell command Get-DnsClientCache.
     private static int? CountDnsEntries()
     {
-        if (Type.GetTypeFromProgID("WbemScripting.SWbemLocator") is not Type type || Activator.CreateInstance(type) is not object instance)
-        {
-            return null;
-        }
-
-        dynamic locator = instance;
-        dynamic service = locator.ConnectServer(".", @"root\StandardCimv2");
+        dynamic service = Wmi.Connect(@"root\StandardCimv2");
         return (int)service.ExecQuery("SELECT * FROM MSFT_DNSClientCache").Count;
     }
 
@@ -169,31 +184,42 @@ public static partial class CleanupEngine
     /// </summary>
     public static (string status, string detail) DescribeDnsFlush(bool accepted, int? before, int? after, bool isAdministrator)
     {
+        if (!isAdministrator && (before is null or 0))
+        {
+            return ("Skipped", "Needs Administrator");
+        }
+
         if (!accepted)
         {
             return ("Failed", "Windows did not clear the DNS cache");
         }
 
-        if (!isAdministrator && (before is null or 0))
-        {
-            return ("Not done", "this version of Windows allows it only for Administrators");
-        }
-
         return ("Succeeded", before is null || after is null ? "flushed, but the entries could not be counted" : $"{before} entries before, {after} after");
     }
 
-    private static IEnumerable<CleanTarget> GetTempTargets(TimeSpan userTempAge)
+    /// <summary>Lists the temp folders: the two of Windows, and the account's own unless it is left out.</summary>
+    public static IEnumerable<string> GetTempFolders(CleanupOptions opts)
+    {
+        ArgumentNullException.ThrowIfNull(opts);
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        List<string> folders = [Path.Combine(windows, "Temp"), Path.Combine(windows, "SystemTemp")];
+        if (!opts.SkipUserFolders)
+        {
+            folders.Add(Path.GetTempPath());
+        }
+
+        return UniqueFolders(folders);
+    }
+
+    private static IEnumerable<CleanTarget> GetTempTargets(CleanupOptions opts, TimeSpan userTempAge)
     {
         DateTime now = DateTime.UtcNow;
-        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        CleanTarget[] targets =
-        [
-            // Services keep running, so the shared folders always use the longer limit.
-            new(Path.Combine(windows, "Temp"), now - TempMinimumAge),
-            new(Path.Combine(windows, "SystemTemp"), now - TempMinimumAge),
-            new(Path.TrimEndingDirectorySeparator(Path.GetTempPath()), now - userTempAge)
-        ];
-        return targets.DistinctBy(target => target.Path, StringComparer.OrdinalIgnoreCase);
+        string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
+
+        // Services keep running, so the shared folders always use the longer limit.
+        return GetTempFolders(opts).Select(folder => new CleanTarget(
+            folder,
+            now - (folder.StartsWith(windows, StringComparison.OrdinalIgnoreCase) ? TempMinimumAge : userTempAge)));
     }
 
     private static TimeSpan GetUserTempAge(bool appsClosed) =>
@@ -214,30 +240,47 @@ public static partial class CleanupEngine
         }
     }
 
+    /// <summary>Asks Windows Update whether an installation is running. True if it cannot be told.</summary>
     public static bool IsWindowsUpdateInstalling()
     {
-        Process[] workers = Process.GetProcessesByName("TiWorker");
-        foreach (Process worker in workers)
+        const int serviceDisabled = unchecked((int)0x80070422);
+        try
         {
-            worker.Dispose();
-        }
+            if (Type.GetTypeFromProgID("Microsoft.Update.Installer") is not Type type || Activator.CreateInstance(type) is not object instance)
+            {
+                return true;
+            }
 
-        return workers.Length > 0;
+            dynamic installer = instance;
+            return (bool)installer.IsBusy;
+        }
+        catch (COMException ex)
+        {
+            // With the Windows Update service turned off, nothing can be installing.
+            return ex.HResult != serviceDisabled;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     public static IEnumerable<string> GetSystemCacheFolders(CleanupOptions opts)
     {
         ArgumentNullException.ThrowIfNull(opts);
-        IEnumerable<string> detailed = opts.CleanDetailedSystem ? GetDetailedSystemFolders() : [];
+        IEnumerable<string> detailed = opts.CleanDetailedSystem ? GetDetailedSystemFolders(!opts.SkipUserFolders) : [];
         IEnumerable<string> protectedCaches = opts.CleanProtectedCaches ? GetProtectedCacheFolders() : [];
         return detailed.Concat(protectedCaches);
     }
 
-    private static IEnumerable<string> GetDetailedSystemFolders()
+    private static IEnumerable<string> GetDetailedSystemFolders(bool includeUserFolders)
     {
-        string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        yield return Path.Combine(localApp, "CrashDumps");
-        yield return Path.Combine(localApp, @"Microsoft\Windows\WER");
+        if (includeUserFolders)
+        {
+            string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            yield return Path.Combine(localApp, "CrashDumps");
+            yield return Path.Combine(localApp, @"Microsoft\Windows\WER");
+        }
 
         string shared = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Microsoft\Windows\WER");
         yield return Path.Combine(shared, "ReportArchive");
@@ -354,125 +397,150 @@ public static partial class CleanupEngine
     private static bool IsNewerThan(FileSystemInfo item, DateTime? cutoffUtc) =>
         cutoffUtc is DateTime cutoff && (item.CreationTimeUtc > cutoff || item.LastWriteTimeUtc > cutoff);
 
-    public static long MeasureDirectorySize(string dir, DateTime? cutoffUtc, CancellationToken cancellationToken)
-    {
-        if (File.Exists(dir))
-        {
-            try
-            {
-                return new FileInfo(dir).Length;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return 0;
-            }
-        }
+    public static long MeasureDirectorySize(string dir, DateTime? cutoffUtc, CancellationToken cancellationToken) =>
+        MeasureFolder(dir, cutoffUtc, cancellationToken).Bytes;
 
-        if (!Directory.Exists(dir) || IsReparsePoint(dir))
+    /// <summary>Adds up a folder or a single file, and tells whether Windows blocked any part of it.</summary>
+    public static FolderSize MeasureFolder(string dir, DateTime? cutoffUtc, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        FileSystemInfo root;
+        try
         {
-            return 0;
+            FileAttributes attributes = File.GetAttributes(dir);
+            if ((attributes & FileAttributes.Directory) == 0)
+            {
+                return new FolderSize(new FileInfo(dir).Length, false);
+            }
+
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                return new FolderSize(0, false);
+            }
+
+            root = new DirectoryInfo(dir);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new FolderSize(0, true);
+        }
+        catch (IOException)
+        {
+            // Missing, or removed just now.
+            return new FolderSize(0, false);
         }
 
         long total = 0;
-        var stack = new Stack<(string path, int depth)>();
-        stack.Push((dir, 0));
+        bool blocked = false;
+        var stack = new Stack<(DirectoryInfo folder, int depth)>();
+        stack.Push(((DirectoryInfo)root, 0));
 
         while (stack.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var (current, depth) = stack.Pop();
-            if (depth > 32 || IsReparsePoint(current))
+            if (depth > 32)
             {
                 continue;
             }
 
             try
             {
-                foreach (string file in Directory.EnumerateFiles(current, "*", SafeEnumOpts))
+                // Size, dates and attributes come with the listing, and links are left out of it.
+                foreach (FileSystemInfo item in current.EnumerateFileSystemInfos("*", StrictEnumOpts))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    try
+                    if (item is DirectoryInfo sub)
                     {
-                        if (!IsReparsePoint(file))
+                        if (!sub.FullName.Equals(UnpackedAppFolder, StringComparison.OrdinalIgnoreCase))
                         {
-                            var info = new FileInfo(file);
-                            if (!IsNewerThan(info, cutoffUtc))
-                            {
-                                total += info.Length;
-                            }
+                            stack.Push((sub, depth + 1));
                         }
                     }
-                    catch
+                    else if (item is FileInfo file && !IsNewerThan(file, cutoffUtc))
                     {
-                        // Skip files removed or locked mid-scan.
-                    }
-                }
-
-                foreach (string sub in Directory.EnumerateDirectories(current, "*", SafeEnumOpts))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!IsReparsePoint(sub) && !sub.Equals(UnpackedAppFolder, StringComparison.OrdinalIgnoreCase))
-                    {
-                        stack.Push((sub, depth + 1));
+                        total += file.Length;
                     }
                 }
             }
-            catch (OperationCanceledException)
+            catch (UnauthorizedAccessException)
             {
-                throw;
+                blocked = true;
             }
-            catch
+            catch (IOException)
             {
-                // Ignore directories that cannot be enumerated.
+                // The folder changed while it was read.
             }
         }
 
-        return total;
+        return new FolderSize(total, blocked);
     }
 
     // Cleans one file that has a fixed place, such as the full Windows memory dump.
-    private static (long bytesFreed, int filesDeleted, int filesSkipped, List<SkippedCleanupItem> skippedItems, int blocked) CleanFile(string path)
+    private static void CleanFile(string path, CleanTally tally)
     {
         try
         {
             long length = new FileInfo(path).Length;
-            bool deleted = Path.GetDirectoryName(path) is string folder &&
+            if (Path.GetDirectoryName(path) is string folder &&
                 SafeDelete.ResolveFolder(folder) is string finalRoot &&
-                SafeDelete.TryDelete(path, finalRoot);
-            return deleted ? (length, 1, 0, [], 0) : (0, 0, 0, [], 0);
+                SafeDelete.TryDelete(path, finalRoot))
+            {
+                tally.Freed += length;
+                tally.Deleted++;
+            }
         }
         catch (UnauthorizedAccessException)
         {
-            return (0, 0, 0, [], 1);
+            tally.Blocked++;
         }
         catch (IOException)
         {
-            return (0, 0, 1, [new(path, "File is locked or unavailable")], 0);
+            tally.Skip(path, "File is locked or unavailable");
         }
     }
 
     public static (long bytesFreed, int filesDeleted, int filesSkipped, List<SkippedCleanupItem> skippedItems, int blocked) CleanDirectoryContents(string rootDir, DateTime? cutoffUtc, CancellationToken cancellationToken)
     {
-        if (File.Exists(rootDir))
+        var tally = new CleanTally();
+        CleanInto(tally, rootDir, cutoffUtc, cancellationToken);
+        return (tally.Freed, tally.Deleted, tally.Skipped, tally.SkippedItems, tally.Blocked);
+    }
+
+    // The tally is filled as files are deleted, so it stays correct when the cleanup is cancelled.
+    private static void CleanInto(CleanTally tally, string rootDir, DateTime? cutoffUtc, CancellationToken cancellationToken)
+    {
+        FileAttributes rootAttributes;
+        try
         {
-            return CleanFile(rootDir);
+            rootAttributes = File.GetAttributes(rootDir);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            tally.Blocked++;
+            return;
+        }
+        catch (IOException)
+        {
+            return;
         }
 
-        if (!Directory.Exists(rootDir) || IsReparsePoint(rootDir))
+        if ((rootAttributes & FileAttributes.Directory) == 0)
         {
-            return (0, 0, 0, [], 0);
+            CleanFile(rootDir, tally);
+            return;
+        }
+
+        if ((rootAttributes & FileAttributes.ReparsePoint) != 0)
+        {
+            return;
         }
 
         if (SafeDelete.ResolveFolder(rootDir) is not { } finalRoot)
         {
-            return (0, 0, 0, [], 1);
+            tally.Blocked++;
+            return;
         }
-
-        long freed = 0;
-        int deleted = 0;
-        int skipped = 0;
-        int blocked = 0;
-        var skippedItems = new List<SkippedCleanupItem>();
 
         var walk = new Stack<(string path, int depth)>();
         var dirsToRemove = new Stack<string>();
@@ -509,8 +577,8 @@ public static partial class CleanupEngine
                         long len = info.Length;
                         if (SafeDelete.TryDelete(file, finalRoot))
                         {
-                            freed += len;
-                            deleted++;
+                            tally.Freed += len;
+                            tally.Deleted++;
                         }
                     }
                     catch (OperationCanceledException)
@@ -519,27 +587,15 @@ public static partial class CleanupEngine
                     }
                     catch (UnauthorizedAccessException)
                     {
-                        skipped++;
-                        if (skippedItems.Count < 100)
-                        {
-                            skippedItems.Add(new(file, "Access denied or locked"));
-                        }
+                        tally.Skip(file, "Access denied or locked");
                     }
                     catch (IOException)
                     {
-                        skipped++;
-                        if (skippedItems.Count < 100)
-                        {
-                            skippedItems.Add(new(file, "File is locked or unavailable"));
-                        }
+                        tally.Skip(file, "File is locked or unavailable");
                     }
                     catch
                     {
-                        skipped++;
-                        if (skippedItems.Count < 100)
-                        {
-                            skippedItems.Add(new(file, "Delete failed"));
-                        }
+                        tally.Skip(file, "Delete failed");
                     }
                 }
 
@@ -566,15 +622,11 @@ public static partial class CleanupEngine
             }
             catch (UnauthorizedAccessException)
             {
-                blocked++;
+                tally.Blocked++;
             }
             catch
             {
-                skipped++;
-                if (skippedItems.Count < 100)
-                {
-                    skippedItems.Add(new(current, "Directory could not be enumerated"));
-                }
+                tally.Skip(current, "Directory could not be enumerated");
             }
         }
 
@@ -591,16 +643,14 @@ public static partial class CleanupEngine
                 // Leave non-empty or locked subdirectories intact.
             }
         }
-
-        return (freed, deleted, skipped, skippedItems, blocked);
     }
 
     public static Task<ScanReport> ScanAsync(CleanupOptions opts, IProgress<(int pct, string msg)>? progress = null, CancellationToken cancellationToken = default)
     {
-        return Task.Run(() =>
+        return Task.Run(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            progress?.Report((15, "Checking running user & startup apps..."));
+            progress?.Report((5, "Checking running user & startup apps..."));
             List<string> runningApps = [];
             if (opts.KillBackgroundApps)
             {
@@ -608,202 +658,102 @@ public static partial class CleanupEngine
                 runningApps = [.. apps.Open, .. apps.Background];
             }
 
-            long tempBytes = 0;
+            cancellationToken.ThrowIfCancellationRequested();
+            progress?.Report((10, "Finding the folders to measure..."));
+            List<(ScanGroup group, CleanTarget target)> jobs = [];
+            void Add(ScanGroup group, IEnumerable<CleanTarget> targets) => jobs.AddRange(targets.Select(target => (group, target)));
+
             if (opts.CleanNormalTemp)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report((38, "Scanning %TEMP% and Windows\\Temp..."));
-                tempBytes = GetTempTargets(GetUserTempAge(appsClosed: opts.KillBackgroundApps))
-                    .Sum(target => MeasureDirectorySize(target.Path, target.CutoffUtc, cancellationToken));
+                Add(ScanGroup.Temp, GetTempTargets(opts, GetUserTempAge(appsClosed: opts.KillBackgroundApps)));
             }
 
-            long browserBytes = 0;
-            if (opts.CleanBrowsers)
+            if (opts.CleanBrowsers && !opts.SkipUserFolders)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report((64, "Inspecting all detected browser caches..."));
-                browserBytes = GetBrowserCacheFolders(opts.Browsers).Sum(folder => MeasureDirectorySize(folder, null, cancellationToken));
+                Add(ScanGroup.Browser, ToTargets(GetBrowserCacheFolders(opts.Browsers)));
             }
 
-            long appBytes = 0;
-            if (opts.CleanAppCaches)
+            if (opts.CleanAppCaches && !opts.SkipUserFolders)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report((74, "Finding app and developer tool caches..."));
-                appBytes = UniqueFolders(FindAppCaches(opts, appsWillClose: opts.KillBackgroundApps, cancellationToken).Folders).Sum(folder => MeasureDirectorySize(folder, null, cancellationToken));
+                Add(ScanGroup.App, ToTargets(UniqueFolders(FindAppCaches(opts, appsWillClose: opts.KillBackgroundApps, cancellationToken).Folders)));
             }
 
-            long sysBytes = 0;
             if (opts.CleanDetailedSystem || opts.CleanProtectedCaches)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report((84, "Measuring system crash & error caches..."));
-                sysBytes = GetSystemCacheFolders(opts).Sum(folder => MeasureDirectorySize(folder, null, cancellationToken));
+                Add(ScanGroup.System, ToTargets(GetSystemCacheFolders(opts)));
             }
 
-            long shaderBytes = 0;
-            if (opts.CleanShaderAndThumbnails)
+            if (opts.CleanShaderAndThumbnails && !opts.SkipUserFolders)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report((95, "Checking graphics shader caches..."));
-                shaderBytes = GetShaderAndThumbFolders().Sum(folder => MeasureDirectorySize(folder, null, cancellationToken));
+                Add(ScanGroup.Shader, ToTargets(GetShaderAndThumbFolders()));
             }
+
+            Task<long?> deliverySize = DeliveryOptimizationCache.IsSelected(opts)
+                ? DeliveryOptimizationCache.GetSizeAsync(cancellationToken)
+                : Task.FromResult<long?>(0);
+            Task<long> recycleSize = opts.EmptyRecycleBin && !opts.SkipUserFolders
+                ? Task.Run(RecycleBin.GetSize, cancellationToken)
+                : Task.FromResult(0L);
+
+            var sizes = new FolderSize[jobs.Count];
+            int measured = 0;
+            Lock progressLock = new();
+            var parallel = new ParallelOptions
+            {
+                CancellationToken = cancellationToken,
+                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 8)
+            };
+
+            // One folder at a time per worker, because a few folders are much larger than the rest.
+            Parallel.ForEach(Partitioner.Create(Enumerable.Range(0, jobs.Count), EnumerablePartitionerOptions.NoBuffering), parallel, index =>
+            {
+                CleanTarget target = jobs[index].target;
+                sizes[index] = MeasureFolder(target.Path, target.CutoffUtc, cancellationToken);
+                lock (progressLock)
+                {
+                    measured++;
+                    progress?.Report((15 + (80 * measured / jobs.Count), $"Measured {measured} of {jobs.Count} folders..."));
+                }
+            });
+
+            long? delivery = await deliverySize.ConfigureAwait(false);
+            long recycle = await recycleSize.ConfigureAwait(false);
+
+            long Total(ScanGroup group) => jobs.Select((job, index) => job.group == group ? sizes[index].Bytes : 0).Sum();
+            bool IsBlocked(ScanGroup group) => jobs.Select((job, index) => job.group == group && sizes[index].Blocked).Any(blocked => blocked);
 
             progress?.Report((100, "Scan complete."));
-            return new ScanReport(tempBytes, browserBytes, sysBytes, shaderBytes, runningApps, appBytes);
+            return new ScanReport(
+                Total(ScanGroup.Temp),
+                Total(ScanGroup.Browser),
+                Total(ScanGroup.System) + (delivery ?? 0),
+                Total(ScanGroup.Shader),
+                runningApps,
+                Total(ScanGroup.App),
+                recycle,
+                NormalTempBlocked: IsBlocked(ScanGroup.Temp),
+                DetailedSystemBlocked: IsBlocked(ScanGroup.System) || delivery is null);
         }, cancellationToken);
     }
 
     public static async Task<CleanReport> ExecuteCleanAsync(CleanupOptions opts, IProgress<(int pct, string msg)>? progress = null, long estimatedBytes = 0, Func<IReadOnlyList<string>, Task<bool>>? confirmForceClose = null, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var timer = Stopwatch.StartNew();
         var operations = new List<CleanupOperationResult>();
 
         int appsClosed = 0;
         var appsNotClosed = new List<string>();
-        if (opts.KillBackgroundApps)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var appTimer = Stopwatch.StartNew();
-            progress?.Report((15, "Closing open and background apps..."));
-            ProcessCloseReport closeReport = await ProcessManager.CloseUserAppsAsync(confirmForceClose, cancellationToken).ConfigureAwait(false);
-            appTimer.Stop();
-            appsClosed = closeReport.Closed.Count;
-            appsNotClosed.AddRange(closeReport.NotClosed);
-            operations.Add(new CleanupOperationResult(
-                "Background Applications",
-                appsNotClosed.Count == 0 ? "Completed" : "Partial",
-                $"{DescribeApps(closeReport.Closed)} closed; {DescribeApps(appsNotClosed)} still running",
-                appTimer.Elapsed));
-        }
-
         long totalFreed = 0;
         int totalFiles = 0;
         int totalSkipped = 0;
         var skippedItems = new List<SkippedCleanupItem>();
-
-        await Task.Run(() =>
-        {
-            void CleanGroup(string name, int percent, string message, IEnumerable<CleanTarget> targets, IReadOnlyList<SkippedCleanupItem>? leftAlone = null, string note = "")
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var operationTimer = Stopwatch.StartNew();
-                int opFiles = 0;
-                int opSkipped = 0;
-                int opBlocked = 0;
-                progress?.Report((percent, message));
-                foreach (CleanTarget target in targets)
-                {
-                    var (b, f, s, items, blocked) = CleanDirectoryContents(target.Path, target.CutoffUtc, cancellationToken);
-                    opBlocked += blocked;
-                    totalFreed += b;
-                    totalFiles += f;
-                    totalSkipped += s;
-                    opFiles += f;
-                    opSkipped += s;
-                    skippedItems.AddRange(items);
-                }
-
-                if (leftAlone is not null)
-                {
-                    totalSkipped += leftAlone.Count;
-                    opSkipped += leftAlone.Count;
-                    skippedItems.AddRange(leftAlone);
-                }
-
-                string detail = $"{opFiles} deleted; {opSkipped} skipped{note}";
-                if (opBlocked > 0)
-                {
-                    detail += SystemTelemetry.IsAdministrator() ? $"; {opBlocked} protected by Windows" : $"; {opBlocked} need Administrator rights";
-                }
-
-                operationTimer.Stop();
-                operations.Add(new CleanupOperationResult(name, opSkipped == 0 ? "Succeeded" : "Partial", detail, operationTimer.Elapsed));
-            }
-
-            if (opts.CleanNormalTemp)
-            {
-                TimeSpan userTempAge = GetUserTempAge(appsClosed: opts.KillBackgroundApps && appsNotClosed.Count == 0);
-                CleanGroup("Windows Temp", 35, "Cleaning %TEMP% & Windows\\Temp...", GetTempTargets(userTempAge), note: $"; kept your files from the last {userTempAge.TotalHours:0} h");
-            }
-
-            if (opts.CleanBrowsers)
-            {
-                CleanGroup("Browser Cache", 55, "Cleaning all internet browser caches...", ToTargets(GetBrowserCacheFolders(opts.Browsers)));
-            }
-
-            if (opts.CleanAppCaches)
-            {
-                AppCacheResult caches = FindAppCaches(opts, appsWillClose: false, cancellationToken);
-                CleanGroup("App Caches", 64, "Cleaning app and developer tool caches...", ToTargets(UniqueFolders(caches.Folders)), leftAlone: caches.LeftAlone);
-            }
-
-            if (opts.CleanDetailedSystem || opts.CleanProtectedCaches)
-            {
-                CleanGroup("Detailed System Cache", 72, "Cleaning error reports and crash dumps...", ToTargets(GetSystemCacheFolders(opts)));
-            }
-
-            if (opts.CleanShaderAndThumbnails)
-            {
-                CleanGroup("Shader Cache", 80, "Cleaning graphics shader caches...", ToTargets(GetShaderAndThumbFolders()));
-            }
-        }, cancellationToken).ConfigureAwait(false);
-
         bool dnsFlushed = false;
         int dnsAttempts = 0;
-        if (opts.FlushDns)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var operationTimer = Stopwatch.StartNew();
-            progress?.Report((86, "Flushing Windows DNS resolver cache..."));
-            int? entriesBefore = await CountDnsEntriesAsync(cancellationToken).ConfigureAwait(false);
-            (bool accepted, dnsAttempts) = await FlushDnsCacheAsync(cancellationToken).ConfigureAwait(false);
-            int? entriesAfter = await CountDnsEntriesAsync(cancellationToken).ConfigureAwait(false);
-            (string status, string detail) = DescribeDnsFlush(accepted, entriesBefore, entriesAfter, SystemTelemetry.IsAdministrator());
-            dnsFlushed = status == "Succeeded";
-            operationTimer.Stop();
-            operations.Add(new CleanupOperationResult(
-                "DNS Flush",
-                status,
-                detail,
-                operationTimer.Elapsed));
-        }
-
         bool recycleEmptied = false;
-        if (opts.EmptyRecycleBin)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var operationTimer = Stopwatch.StartNew();
-            progress?.Report((90, "Emptying Windows Recycle Bin..."));
-            recycleEmptied = await Task.Run(() =>
-            {
-                uint hr = SHEmptyRecycleBin(IntPtr.Zero, null, SherbNoConfirmation | SherbNoProgressUi | SherbNoSound);
-                return hr == 0 || hr == 0x8000FFFF;
-            }, cancellationToken).ConfigureAwait(false);
-            operationTimer.Stop();
-            operations.Add(new CleanupOperationResult(
-                "Recycle Bin",
-                recycleEmptied ? "Succeeded" : "Failed",
-                recycleEmptied ? "Recycle Bin emptied" : "Recycle Bin could not be emptied",
-                operationTimer.Elapsed));
-        }
-
         MemoryCleanResult? memRes = null;
-        if (opts.RunStandbyMemoryCleaner || opts.QuickRamTrimOnly)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var operationTimer = Stopwatch.StartNew();
-            bool wantKernelStandby = opts.RunStandbyMemoryCleaner && !AppRuntime.IsStoreEdition;
-            progress?.Report((95, wantKernelStandby ? "Running Standby Memory Cleaner..." : "Trimming idle working sets..."));
-            memRes = await NativeMemoryEngine.CleanMemoryAsync(includeStandbyPurge: wantKernelStandby, cancellationToken: cancellationToken).ConfigureAwait(false);
-            operationTimer.Stop();
-            string memStatus = (!wantKernelStandby || memRes.KernelStandbyPurged) ? "Succeeded" : "Partial";
-            operations.Add(new CleanupOperationResult("Memory Cleanup", memStatus, $"{memRes.ProcessesTrimmed} processes trimmed", operationTimer.Elapsed));
-        }
 
-        progress?.Report((100, "Optimization finished."));
-        timer.Stop();
-        return new CleanReport(
+        CleanReport BuildReport() => new(
             totalFreed,
             totalFiles,
             totalSkipped,
@@ -817,6 +767,193 @@ public static partial class CleanupEngine
             estimatedBytes,
             timer.Elapsed,
             operations);
+
+        void AddAppsResult(ProcessCloseReport closeReport, TimeSpan duration, string note)
+        {
+            appsClosed = closeReport.Closed.Count;
+            appsNotClosed.AddRange(closeReport.NotClosed);
+            operations.Add(new CleanupOperationResult(
+                "Background Applications",
+                appsNotClosed.Count == 0 && note.Length == 0 ? "Completed" : "Partial",
+                $"{DescribeApps(closeReport.Closed)} closed; {DescribeApps(appsNotClosed)} still running{note}",
+                duration));
+        }
+
+        try
+        {
+            if (opts.KillBackgroundApps)
+            {
+                var appTimer = Stopwatch.StartNew();
+                progress?.Report((15, "Closing open and background apps..."));
+                try
+                {
+                    ProcessCloseReport closeReport = await ProcessManager.CloseUserAppsAsync(confirmForceClose, cancellationToken).ConfigureAwait(false);
+                    AddAppsResult(closeReport, appTimer.Elapsed, "");
+                }
+                catch (AppCloseCancelledException ex)
+                {
+                    AddAppsResult(ex.PartialReport, appTimer.Elapsed, "; cancelled");
+                    throw;
+                }
+            }
+
+            await Task.Run(() =>
+            {
+                void CleanGroup(string name, int percent, string message, IEnumerable<CleanTarget> targets, IReadOnlyList<SkippedCleanupItem>? leftAlone = null, string note = "")
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var operationTimer = Stopwatch.StartNew();
+                    var tally = new CleanTally();
+                    bool finished = false;
+                    progress?.Report((percent, message));
+                    try
+                    {
+                        foreach (CleanTarget target in targets)
+                        {
+                            CleanInto(tally, target.Path, target.CutoffUtc, cancellationToken);
+                        }
+
+                        finished = true;
+                    }
+                    finally
+                    {
+                        if (finished && leftAlone is not null)
+                        {
+                            foreach (SkippedCleanupItem item in leftAlone)
+                            {
+                                tally.Skip(item.Path, item.Reason);
+                            }
+                        }
+
+                        totalFreed += tally.Freed;
+                        totalFiles += tally.Deleted;
+                        totalSkipped += tally.Skipped;
+                        skippedItems.AddRange(tally.SkippedItems);
+
+                        string detail = $"{tally.Deleted} deleted; {tally.Skipped} skipped{note}";
+                        if (tally.Blocked > 0)
+                        {
+                            detail += SystemTelemetry.IsAdministrator() ? $"; {tally.Blocked} protected by Windows" : $"; {tally.Blocked} need Administrator rights";
+                        }
+
+                        if (!finished)
+                        {
+                            detail += "; cancelled";
+                        }
+
+                        string status = finished && tally.Skipped == 0 && tally.Blocked == 0 ? "Succeeded" : "Partial";
+                        operations.Add(new CleanupOperationResult(name, status, detail, operationTimer.Elapsed));
+                    }
+                }
+
+                if (opts.CleanNormalTemp)
+                {
+                    TimeSpan userTempAge = GetUserTempAge(appsClosed: opts.KillBackgroundApps && appsNotClosed.Count == 0);
+                    string kept = opts.SkipUserFolders
+                        ? "; left your own temp folder alone"
+                        : $"; kept your files from the last {userTempAge.TotalHours:0} h";
+                    CleanGroup("Windows Temp", 35, "Cleaning %TEMP% & Windows\\Temp...", GetTempTargets(opts, userTempAge), note: kept);
+                }
+
+                if (opts.CleanBrowsers && !opts.SkipUserFolders)
+                {
+                    CleanGroup("Browser Cache", 55, "Cleaning all internet browser caches...", ToTargets(GetBrowserCacheFolders(opts.Browsers)));
+                }
+
+                if (opts.CleanAppCaches && !opts.SkipUserFolders)
+                {
+                    AppCacheResult caches = FindAppCaches(opts, appsWillClose: false, cancellationToken);
+                    CleanGroup("App Caches", 64, "Cleaning app and developer tool caches...", ToTargets(UniqueFolders(caches.Folders)), leftAlone: caches.LeftAlone);
+                }
+
+                if (opts.CleanDetailedSystem || opts.CleanProtectedCaches)
+                {
+                    CleanGroup("Detailed System Cache", 72, "Cleaning error reports and crash dumps...", ToTargets(GetSystemCacheFolders(opts)));
+                }
+
+                if (opts.CleanShaderAndThumbnails && !opts.SkipUserFolders)
+                {
+                    CleanGroup("Shader Cache", 80, "Cleaning graphics shader caches...", ToTargets(GetShaderAndThumbFolders()));
+                }
+            }, cancellationToken).ConfigureAwait(false);
+
+            if (DeliveryOptimizationCache.IsSelected(opts))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var operationTimer = Stopwatch.StartNew();
+                progress?.Report((84, "Clearing the Delivery Optimization cache..."));
+                long? before = await DeliveryOptimizationCache.GetSizeAsync(cancellationToken).ConfigureAwait(false);
+                string? error = await DeliveryOptimizationCache.DeleteAsync().ConfigureAwait(false);
+                long? after = await DeliveryOptimizationCache.GetSizeAsync(CancellationToken.None).ConfigureAwait(false);
+                (string status, string detail) = DeliveryOptimizationCache.Describe(error, before, after);
+                if (error is null && before is long start && after is long end)
+                {
+                    totalFreed += Math.Max(0, start - end);
+                }
+
+                operations.Add(new CleanupOperationResult("Delivery Optimization", status, detail, operationTimer.Elapsed));
+            }
+
+            if (opts.FlushDns)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var operationTimer = Stopwatch.StartNew();
+                progress?.Report((86, "Flushing Windows DNS resolver cache..."));
+                int? entriesBefore = await CountDnsEntriesAsync(cancellationToken).ConfigureAwait(false);
+                (bool accepted, dnsAttempts) = await FlushDnsCacheAsync(cancellationToken).ConfigureAwait(false);
+                int? entriesAfter = await CountDnsEntriesAsync(cancellationToken).ConfigureAwait(false);
+                (string status, string detail) = DescribeDnsFlush(accepted, entriesBefore, entriesAfter, SystemTelemetry.IsAdministrator());
+                dnsFlushed = status == "Succeeded";
+                operationTimer.Stop();
+                operations.Add(new CleanupOperationResult(
+                    "DNS Flush",
+                    status,
+                    detail,
+                    operationTimer.Elapsed));
+            }
+
+            if (opts.EmptyRecycleBin && !opts.SkipUserFolders)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var operationTimer = Stopwatch.StartNew();
+                progress?.Report((90, "Emptying Windows Recycle Bin..."));
+                (recycleEmptied, long recycleBytes) = await Task.Run(() =>
+                {
+                    long size = RecycleBin.GetSize();
+                    return (RecycleBin.Empty(), size);
+                }, cancellationToken).ConfigureAwait(false);
+                if (recycleEmptied)
+                {
+                    totalFreed += recycleBytes;
+                }
+
+                operationTimer.Stop();
+                operations.Add(new CleanupOperationResult(
+                    "Recycle Bin",
+                    recycleEmptied ? "Succeeded" : "Failed",
+                    recycleEmptied ? "Recycle Bin emptied" : "Recycle Bin could not be emptied",
+                    operationTimer.Elapsed));
+            }
+
+            if (opts.RunStandbyMemoryCleaner || opts.QuickRamTrimOnly)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var operationTimer = Stopwatch.StartNew();
+                bool wantKernelStandby = opts.RunStandbyMemoryCleaner && !AppRuntime.IsStoreEdition;
+                progress?.Report((95, wantKernelStandby ? "Running Standby Memory Cleaner..." : "Trimming idle working sets..."));
+                memRes = await NativeMemoryEngine.CleanMemoryAsync(includeStandbyPurge: wantKernelStandby, cancellationToken: cancellationToken).ConfigureAwait(false);
+                operationTimer.Stop();
+                string memStatus = (!wantKernelStandby || memRes.KernelStandbyPurged) ? "Succeeded" : "Partial";
+                operations.Add(new CleanupOperationResult("Memory Cleanup", memStatus, $"{memRes.ProcessesTrimmed} processes trimmed", operationTimer.Elapsed));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw new CleanupCancelledException(BuildReport(), cancellationToken);
+        }
+
+        progress?.Report((100, "Optimization finished."));
+        return BuildReport();
     }
 
     private static string DescribeApps(IReadOnlyList<string> names) =>

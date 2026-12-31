@@ -6,6 +6,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-31
+
+### Added
+- Recycle Bin size in the scan.
+
+### Changed
+- New violet design for every window, with light, dark and high contrast themes, larger text and no glare.
+- Faster scan.
+- Review and clean now always shows what will be done first.
+
+### Fixed
+- Delivery Optimization files are now found and cleaned.
+- Windows DLLs are loaded only from the system folder.
+- Folders that cannot be read no longer show as 0 B or as cleaned.
+- Elevating with another account no longer cleans that account's files.
+- Restarting as Administrator keeps your mode and choices.
+- Old scan sizes are cleared when you change a choice.
+- Cancelling keeps the results of what was already done.
+- DNS flush without Administrator rights is no longer reported as a failure.
+- Windows Update is checked more reliably.
+- Progress bar animation and wording.
+
 ## [1.4.1] - 2026-12-31
 
 ### Changed

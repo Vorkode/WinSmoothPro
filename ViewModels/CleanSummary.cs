@@ -1,35 +1,65 @@
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using WinSmoothPro.Services;
 
 namespace WinSmoothPro.ViewModels;
 
-public sealed record CleanSummary(string Title, string Description, string Details)
+public sealed record CleanSummary(string Title, string Description, IReadOnlyList<ResultRow> Rows)
 {
-    public static CleanSummary From(CleanReport report)
+    /// <param name="report">The full result, or what was done before a cancel.</param>
+    public static CleanSummary From(CleanReport report, bool isCancelled = false)
     {
-        string ramLine = report.MemoryResult is not null
-            ? $"• RAM Cleanup Measurement: {SystemTelemetry.FormatBytes(report.MemoryResult.BytesReclaimed)} available change ({report.MemoryResult.RamLoadBefore}% -> {report.MemoryResult.RamLoadAfter}% at cleanup time)\n" +
-              $"• RAM After Cleanup: {SystemTelemetry.FormatBytes(report.MemoryResult.AvailableRamAfter)} available; dashboard remains live"
-            : "• RAM Optimization: Skipped";
+        var rows = new List<ResultRow>
+        {
+            new("Space freed", SystemTelemetry.FormatBytes(report.TotalBytesFreed)),
+            new("Files deleted", Count(report.FilesDeleted)),
+        };
 
-        string title = report.FilesSkipped > 0 ? "Cleanup completed with warnings" : "Cleanup completed";
+        if (report.FilesSkipped > 0)
+        {
+            rows.Add(new ResultRow("Files kept (in use or locked)", Count(report.FilesSkipped)));
+        }
+
+        if (report.AppsClosed > 0)
+        {
+            rows.Add(new ResultRow("Apps closed", Count(report.AppsClosed)));
+        }
+
+        if (report.AppsNotClosed.Count > 0)
+        {
+            rows.Add(new ResultRow($"Still running: {string.Join(", ", report.AppsNotClosed)}", Count(report.AppsNotClosed.Count)));
+        }
+
+        if (report.MemoryResult is MemoryCleanResult memory)
+        {
+            rows.Add(new ResultRow("Memory freed", SystemTelemetry.FormatBytes(memory.BytesReclaimed)));
+            rows.Add(new ResultRow("Free memory after", SystemTelemetry.FormatBytes(memory.AvailableRamAfter)));
+        }
+
+        if (report.EstimatedBytes > 0)
+        {
+            rows.Add(new ResultRow("Scan estimate", SystemTelemetry.FormatBytes(report.EstimatedBytes)));
+        }
+
+        rows.Add(new ResultRow("Time", $"{report.Duration.TotalSeconds:0.0} seconds"));
+        rows.AddRange(report.Operations.Select(op => new ResultRow($"{op.Operation}: {op.Detail}", op.Status)));
+
+        if (isCancelled)
+        {
+            return new CleanSummary("Cleanup stopped",
+                "It was stopped before the end. What is listed below was already done and stays done.", rows);
+        }
+
+        string title = report.FilesSkipped > 0 ? "Cleanup finished with warnings" : "Cleanup finished";
         string description = report.FilesSkipped > 0
-            ? "Some files could not be removed because they were locked or inaccessible."
-            : report.Operations.Any(op => op.Status is "Failed" or "Not done" or "Partial")
+            ? "Some files were in use or locked, so they were kept."
+            : report.Operations.Any(op => op.Status is "Failed" or "Partial")
                 ? "Some steps were not completed. See the list below."
-                : "Selected cleanup operations completed.";
-        string estimate = report.EstimatedBytes > 0 ? $"• Scan estimate: {SystemTelemetry.FormatBytes(report.EstimatedBytes)}\n" : string.Empty;
-        string details =
-            $"• Junk Freed: {SystemTelemetry.FormatBytes(report.TotalBytesFreed)} ({report.FilesDeleted} files)\n" +
-            $"• Files Skipped: {report.FilesSkipped}\n" +
-            $"• Apps Closed: {report.AppsClosed}\n" +
-            $"• Apps Still Running: {(report.AppsNotClosed.Count == 0 ? "None" : string.Join(", ", report.AppsNotClosed))}\n" +
-            $"{ramLine}\n" +
-            $"• Recycle Bin: {(report.RecycleBinEmptied ? "Emptied" : "Not emptied")}\n" +
-            estimate +
-            $"• Cleanup duration: {report.Duration.TotalSeconds:0.0} seconds\n" +
-            string.Join("\n", report.Operations.Select(op => $"• {op.Operation}: {op.Status} ({op.Detail})"));
+                : "Everything you selected was done.";
 
-        return new CleanSummary(title, description, details);
+        return new CleanSummary(title, description, rows);
     }
+
+    private static string Count(int value) => value.ToString("N0", CultureInfo.CurrentCulture);
 }

@@ -13,84 +13,262 @@ namespace WinSmoothPro.Tests;
 
 public sealed class CleanupTests
 {
+    private static readonly CleanupOptions NothingSelected =
+        new(false, false, false, false, false, false, false, false, false, []);
+
+    private static CleanReport Report(long freed = 0, int deleted = 0, int skipped = 0, params CleanupOperationResult[] operations) =>
+        new(freed, deleted, skipped, 0, [], [], false, 0, false, null, 0, TimeSpan.FromSeconds(1), operations);
+
     [Fact]
     public void QuickStandbySummaryReportsKernelPurge()
     {
-        var summary = QuickStandbySummary.From(new MemoryCleanResult(12, true, 1024, 70, 60, 2048, 3072), isStoreEdition: false);
+        var summary = QuickStandbySummary.From(new MemoryCleanResult(12, true, 1024, 70, 60, 2048, 3072), isStoreEdition: false, canElevate: false);
 
         Assert.Equal("1 KB", summary.Title);
-        Assert.Equal("Standby Memory List and idle working sets purged cleanly.", summary.Description);
-        Assert.Contains("Processes Trimmed: 12", summary.Details, StringComparison.Ordinal);
-        Assert.Contains("70% -> 60%", summary.Details, StringComparison.Ordinal);
+        Assert.Equal("of memory freed. App memory was trimmed and the Windows standby list cleared.", summary.Description);
+        Assert.Contains(new ResultRow("Processes trimmed", "12"), summary.Rows);
+        Assert.Contains(new ResultRow("Memory in use", "70% -> 60%"), summary.Rows);
         Assert.Contains("12 processes trimmed", summary.LogMessage, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData(true, "Idle process working sets trimmed.")]
-    [InlineData(false, "Idle working sets trimmed (Administrator mode adds kernel Standby List purge).")]
-    public void QuickStandbySummaryWithoutKernelPurgeDependsOnEdition(bool isStoreEdition, string expected)
+    [InlineData(true, false, "of memory freed by trimming app memory.")]
+    [InlineData(false, true, "of memory freed by trimming app memory. Clearing the Windows standby list needs Administrator.")]
+    [InlineData(false, false, "of memory freed by trimming app memory. The Windows standby list was not cleared.")]
+    public void QuickStandbySummaryWithoutKernelPurgeSaysWhy(bool isStoreEdition, bool canElevate, string expected)
     {
-        var summary = QuickStandbySummary.From(new MemoryCleanResult(1, false, 0, 50, 50, 0, 0), isStoreEdition);
+        var summary = QuickStandbySummary.From(new MemoryCleanResult(1, false, 0, 50, 50, 0, 0), isStoreEdition, canElevate);
 
         Assert.Equal(expected, summary.Description);
     }
 
     [Fact]
-    public void ScanSummaryReportsTotalsAndApps()
+    public void ScanSummaryListsOnlyTheSelectedItems()
     {
-        var summary = ScanSummary.From(new ScanReport(1024, 0, 0, 0, ["Editor", "Browser"]));
+        var options = NothingSelected with { KillBackgroundApps = true, CleanNormalTemp = true };
+
+        var summary = ScanSummary.From(new ScanReport(1024, 0, 0, 0, ["Editor", "Browser"]), options);
 
         Assert.Equal("1 KB", summary.Title);
-        Assert.Contains("Windows Temp: 1 KB", summary.Details, StringComparison.Ordinal);
-        Assert.Contains("Apps to Close: 2", summary.Details, StringComparison.Ordinal);
-        Assert.Contains("2 running apps detected", summary.LogMessage, StringComparison.Ordinal);
+        Assert.Equal([new ResultRow("Windows temporary files", "1 KB"), new ResultRow("Apps to close", "2")], summary.Rows);
+        Assert.Equal("Scan finished: 1 KB can be freed.", summary.LogMessage);
     }
 
     [Theory]
-    [InlineData(0, "Cleanup completed")]
-    [InlineData(3, "Cleanup completed with warnings")]
+    [InlineData(0, "Cleanup finished")]
+    [InlineData(3, "Cleanup finished with warnings")]
     public void CleanSummaryTitleDependsOnSkippedFiles(int skipped, string expected)
     {
-        var report = new CleanReport(1024, 5, skipped, 0, [], [], false, 0, false, null, 0, TimeSpan.FromSeconds(1), []);
-
-        var summary = CleanSummary.From(report);
+        var summary = CleanSummary.From(Report(1024, 5, skipped));
 
         Assert.Equal(expected, summary.Title);
-        Assert.Contains("Junk Freed: 1 KB (5 files)", summary.Details, StringComparison.Ordinal);
-        Assert.Contains("RAM Optimization: Skipped", summary.Details, StringComparison.Ordinal);
+        Assert.Contains(new ResultRow("Space freed", "1 KB"), summary.Rows);
+        Assert.Contains(new ResultRow("Files deleted", "5"), summary.Rows);
+        Assert.DoesNotContain(summary.Rows, row => row.Name == "Memory freed");
     }
 
     [Fact]
     public void CleanSummarySaysWhenAStepWasNotDone()
     {
-        var dns = new CleanupOperationResult("DNS Flush", "Not done", "only for Administrators", TimeSpan.Zero);
-        var report = new CleanReport(0, 0, 0, 0, [], [], false, 1, false, null, 0, TimeSpan.Zero, [dns]);
+        var step = new CleanupOperationResult("Recycle Bin", "Failed", "Recycle Bin could not be emptied", TimeSpan.Zero);
 
-        var summary = CleanSummary.From(report);
+        var summary = CleanSummary.From(Report(operations: step));
 
         Assert.Equal("Some steps were not completed. See the list below.", summary.Description);
-        Assert.DoesNotContain("Scan estimate", summary.Details, StringComparison.Ordinal);
+        Assert.Contains(new ResultRow("Recycle Bin: Recycle Bin could not be emptied", "Failed"), summary.Rows);
+        Assert.DoesNotContain(summary.Rows, row => row.Name == "Scan estimate");
     }
 
     [Fact]
-    public void CleanupConfirmationNotRequiredForRoutineOptions()
+    public void CleanSummaryDoesNotWarnAboutASkippedDnsFlush()
     {
-        var options = new CleanupOptions(false, true, true, false, false, true, false, false, false, []);
+        var dns = new CleanupOperationResult("DNS Flush", "Skipped", "Needs Administrator", TimeSpan.Zero);
 
-        Assert.False(CleanupConfirmation.IsRequired(options));
+        Assert.Equal("Everything you selected was done.", CleanSummary.From(Report(operations: dns)).Description);
     }
 
     [Fact]
-    public void CleanupConfirmationWarnsAboutSavingAndSelectedRisksOnly()
+    public void CleanDialogListsTheRecycleBinRightAfterClosingApps()
     {
-        var options = new CleanupOptions(true, false, false, false, false, false, true, false, false, []);
+        var options = NothingSelected with { KillBackgroundApps = true, CleanNormalTemp = true, EmptyRecycleBin = true };
 
-        string prompt = CleanupConfirmation.BuildPrompt(options);
+        DialogSpec dialog = Dialogs.Clean(options, new ScanSizes());
 
-        Assert.True(CleanupConfirmation.IsRequired(options));
-        Assert.StartsWith("SAVE YOUR WORK FIRST", prompt, StringComparison.Ordinal);
-        Assert.Contains("Recycle Bin", prompt, StringComparison.Ordinal);
-        Assert.DoesNotContain("Prefetch", prompt, StringComparison.Ordinal);
+        Assert.Equal(["Save your work first", "Recycle Bin", "Windows temporary files"], dialog.Items!.Select(item => item.Title));
+        Assert.Equal("Close apps and clean", dialog.Primary);
+        Assert.Equal("Cancel", dialog.Secondary);
+    }
+
+    [Fact]
+    public void ForceCloseDialogDefaultsToStopping()
+    {
+        DialogSpec dialog = Dialogs.AppsStillOpen(["Editor"]);
+
+        Assert.Equal("1 app is still open", dialog.Title);
+        Assert.Equal("Stop the cleanup", dialog.Secondary);
+        Assert.True(dialog.PreferSecondary);
+    }
+
+    [Theory]
+    [InlineData("segmdl2.ttf")]
+    [InlineData("SegoeIcons.ttf")]
+    public void DialogIconsExistInTheWindowsIconFonts(string file)
+    {
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), file);
+        Assert.SkipUnless(File.Exists(path), $"{file} is not installed.");
+        var font = new System.Windows.Media.GlyphTypeface(new Uri(path));
+        var options = new CleanupOptions(true, true, true, true, true, true, true, true, false, [], true, true);
+
+        DialogSpec clean = Dialogs.Clean(options, new ScanSizes());
+
+        Assert.Equal(10, clean.Items!.Count);
+        Assert.All(clean.Items, item => Assert.True(font.CharacterToGlyphMap.ContainsKey(item.Icon[0]), item.Title));
+    }
+
+    [Fact]
+    public void ScanSizesNeverShowABlockedFolderAsTheFullSize()
+    {
+        var options = NothingSelected with { CleanNormalTemp = true, CleanDetailedSystem = true };
+        var scan = new ScanReport(2048, 0, 0, 0, [], NormalTempBlocked: true, DetailedSystemBlocked: true);
+        var sizes = new ScanSizes();
+
+        sizes.Show(scan, options, canElevate: true);
+
+        Assert.Equal(new ItemSize("At least 2 KB"), sizes.Temp);
+        Assert.Equal(new ItemSize("Needs Administrator", NeedsAdministrator: true), sizes.Detailed);
+        Assert.Equal(new ItemSize("Off"), sizes.Browser);
+        Assert.Equal(new ItemSize("Off"), sizes.RecycleBin);
+        Assert.Equal(ItemSize.None, sizes.Apps);
+
+        sizes.Show(scan, options, canElevate: false);
+        Assert.Equal(new ItemSize("Protected by Windows"), sizes.Detailed);
+
+        sizes.Clear();
+        Assert.True(sizes.IsNotReady);
+        Assert.Equal(ItemSize.None, sizes.Temp);
+    }
+
+    [Fact]
+    public void RestartArgumentsKeepTheModeAndSwitches()
+    {
+        var state = new RestartState("S-1-5-21-1-2-3-1001", true, CleanupSwitches.KillApps | CleanupSwitches.RecycleBin);
+
+        Assert.Equal(state, RestartState.Parse(state.ToArguments()));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("--restart S-1-5-18 advanced")]
+    [InlineData("--other S-1-5-18 advanced 1")]
+    [InlineData("--restart BA advanced 1")]
+    [InlineData("--restart S-1-x advanced 1")]
+    [InlineData("--restart S-1-5-18 expert 1")]
+    [InlineData("--restart S-1-5-18 advanced -1")]
+    [InlineData("--restart S-1-5-18 advanced 4096")]
+    [InlineData("--restart S-1-5-18 advanced KillApps")]
+    [InlineData("--restart S-1-5-18 advanced 1 extra")]
+    public void RestartArgumentsThatTheAppDidNotWriteAreIgnored(string line) =>
+        Assert.Null(RestartState.Parse(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+
+    [Fact]
+    public void RestoreKeepsProtectedCachesOffWithoutAdministratorRights()
+    {
+        var selection = new CleanupSelectionViewModel { IsProtectedCachesAllowed = false };
+
+        selection.Restore(true, CleanupSwitches.All);
+
+        Assert.True(selection.IsAdvancedMode);
+        Assert.Equal(CleanupSwitches.All & ~CleanupSwitches.ProtectedCaches, selection.SwitchesOn);
+    }
+
+    [Fact]
+    public void RestoreForTheSameAccountBringsBackEverySwitch()
+    {
+        var window = new WindowStandIn();
+        var viewModel = new MainViewModel(window);
+        var on = CleanupSwitches.Browsers | CleanupSwitches.RecycleBin;
+
+        viewModel.Restore(new RestartState("S-1-5-21-1-2-3-1001", true, on), "S-1-5-21-1-2-3-1001");
+
+        Assert.True(viewModel.Selection.IsAdvancedMode);
+        Assert.Equal(on, viewModel.Selection.SwitchesOn);
+        Assert.Empty(window.Warnings);
+    }
+
+    [Fact]
+    public void RestoreForAnotherAccountSwitchesOffTheItemsOfThatAccount()
+    {
+        var window = new WindowStandIn();
+        var viewModel = new MainViewModel(window);
+        var personal = CleanupSwitches.KillApps | CleanupSwitches.Browsers | CleanupSwitches.AppCaches |
+            CleanupSwitches.ShaderThumb | CleanupSwitches.RecycleBin;
+
+        viewModel.Restore(new RestartState("S-1-5-21-1-2-3-1001", true, CleanupSwitches.All), "S-1-5-21-1-2-3-500");
+
+        Assert.Equal((CleanupSwitches)0, viewModel.Selection.SwitchesOn & personal);
+        Assert.Single(window.Warnings);
+        Assert.Equal("Running as another account", viewModel.Preview.Title);
+        Assert.Equal("Off, because the app runs as another account.", viewModel.BrowsersText);
+
+        viewModel.SelectAllCommand.Execute(null);
+        Assert.Equal((CleanupSwitches)0, viewModel.Selection.SwitchesOn & personal);
+        viewModel.ResetDefaultsCommand.Execute(null);
+        Assert.Equal((CleanupSwitches)0, viewModel.Selection.SwitchesOn & personal);
+
+        CleanupOptions options = viewModel.Selection.BuildOptions([]);
+        Assert.False(options.KillBackgroundApps || options.CleanBrowsers || options.CleanAppCaches ||
+            options.CleanShaderAndThumbnails || options.EmptyRecycleBin);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangingASwitchOrTheModeDropsTheScanResult(bool changeMode)
+    {
+        var viewModel = new MainViewModel(new WindowStandIn());
+        viewModel.Selection.ClearAll(); // Leaves only the DNS option, which has no files to measure.
+        await viewModel.ScanCommand.ExecuteAsync(null);
+        Assert.True(viewModel.Sizes.IsReady);
+
+        if (changeMode)
+        {
+            viewModel.ShowAdvancedCommand.Execute(null);
+        }
+        else
+        {
+            viewModel.Selection.QuickRam = true;
+        }
+
+        Assert.True(viewModel.Sizes.IsNotReady);
+        Assert.Equal("Selection changed", viewModel.Preview.Title);
+        Assert.Equal(PreviewViewModel.FirstSteps, viewModel.Preview.Rows);
+    }
+
+    [Fact]
+    public void ChoosingStandardOrAdvancedSwitchesTheMode()
+    {
+        var selection = new CleanupSelectionViewModel { IsStandardMode = false };
+        Assert.False(selection.IsAdvancedMode);
+
+        selection.IsAdvancedMode = true;
+        Assert.False(selection.IsStandardMode);
+
+        selection.IsStandardMode = true;
+        Assert.False(selection.IsAdvancedMode);
+    }
+
+    [Fact]
+    public void ACancelledCleanupShowsWhatWasAlreadyDone()
+    {
+        var viewModel = new MainViewModel(new WindowStandIn());
+        var step = new CleanupOperationResult("Windows Temp", "Succeeded", "4 deleted; 0 skipped", TimeSpan.Zero);
+
+        viewModel.ShowCancelledCleanup(new CleanupCancelledException(Report(2048, 4, 0, step), new CancellationToken(true)));
+
+        Assert.Equal("Cleanup stopped", viewModel.Preview.Title);
+        Assert.Contains(new ResultRow("Space freed", "2 KB"), viewModel.Preview.Rows);
+        Assert.Contains(new ResultRow("Windows Temp: 4 deleted; 0 skipped", "Succeeded"), viewModel.Preview.Rows);
+        Assert.Contains("Windows Temp: Succeeded", viewModel.Log.Text, StringComparison.Ordinal);
     }
 
     private static (byte[] Manifest, string Signature, string PublicKey) SignedUpdate(string version, string fileName)
@@ -276,8 +454,8 @@ public sealed class CleanupTests
     [InlineData(true, 0, 0, true, "Succeeded")]
     [InlineData(true, null, null, true, "Succeeded")]
     [InlineData(true, 23, 3, false, "Succeeded")]
-    [InlineData(true, 0, 0, false, "Not done")]
-    [InlineData(true, null, null, false, "Not done")]
+    [InlineData(true, 0, 0, false, "Skipped")]
+    [InlineData(true, null, null, false, "Skipped")]
     [InlineData(false, 23, 23, true, "Failed")]
     public void DnsFlushIsTrustedOnlyWhenWindowsAllowsIt(bool accepted, int? before, int? after, bool isAdministrator, string expected) =>
         Assert.Equal(expected, CleanupEngine.DescribeDnsFlush(accepted, before, after, isAdministrator).status);
@@ -504,7 +682,9 @@ public sealed class CleanupTests
     {
         public int Shown { get; private set; }
 
-        public bool Confirm(string title, string message, bool defaultToNo = false)
+        public List<string> Warnings { get; } = [];
+
+        public bool Ask(DialogSpec dialog)
         {
             Shown++;
             return false;
@@ -512,7 +692,11 @@ public sealed class CleanupTests
 
         public void ShowInfo(string title, string message) => Shown++;
 
-        public void ShowWarning(string title, string message) => Shown++;
+        public void ShowWarning(string title, string message)
+        {
+            Shown++;
+            Warnings.Add(message);
+        }
 
         public Task<bool> AskFromBackgroundAsync(Func<bool> question) => Task.FromResult(question());
 
@@ -524,7 +708,7 @@ public sealed class CleanupTests
     {
         var viewModel = new MainViewModel(new WindowStandIn());
         viewModel.Selection.ClearAll(); // Leaves only the DNS option, which has no files to measure.
-        Assert.Equal("Idle", viewModel.Operation.StatusText);
+        Assert.Equal("Ready", viewModel.Operation.StatusText);
         var titles = new List<string>();
         viewModel.Preview.PropertyChanged += (_, e) =>
         {
@@ -536,11 +720,11 @@ public sealed class CleanupTests
 
         await viewModel.ScanCommand.ExecuteAsync(null);
 
-        Assert.Equal(["Scanning...", "0 B"], titles);
+        Assert.Equal(["Scanning", "0 B"], titles);
         Assert.Equal("Ready", viewModel.Operation.StatusText);
         Assert.True(viewModel.Operation.IsFree);
         Assert.False(viewModel.CancelCommand.CanExecute(null));
-        Assert.Contains("Scan completed", viewModel.Log.Text, StringComparison.Ordinal);
+        Assert.Contains("Scan finished", viewModel.Log.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -557,7 +741,7 @@ public sealed class CleanupTests
 
         Assert.Equal(1, window.Shown);
         Assert.Equal("Ready to scan", viewModel.Preview.Title);
-        Assert.Equal("Idle", viewModel.Operation.StatusText);
+        Assert.Equal("Ready", viewModel.Operation.StatusText);
     }
 
     [Fact]
@@ -574,7 +758,7 @@ public sealed class CleanupTests
 
         viewModel.Operation.End();
         viewModel.ShowAdvancedCommand.Execute(null);
-        Assert.Equal("Advanced cleanup", viewModel.ModeTitle);
+        Assert.True(viewModel.Selection.IsAdvancedMode);
         Assert.True(viewModel.ScanCommand.CanExecute(null));
 
         viewModel.ClearAllCommand.Execute(null);
