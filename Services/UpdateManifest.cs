@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -15,14 +17,14 @@ public static class UpdateManifest
     private const long MaxDownloadBytes = 300L * 1024 * 1024;
 
     /// <summary>Returns the newer version for this edition, or null when there is none.</summary>
-    public static UpdateInfo? Read(byte[] manifest, string signature, string publicKeyPem, string edition, Version currentVersion)
+    public static UpdateInfo? Read(byte[] manifest, string signature, IReadOnlyList<string> publicKeys, string edition, Version currentVersion)
     {
         ArgumentNullException.ThrowIfNull(manifest);
         ArgumentNullException.ThrowIfNull(signature);
 
-        using var key = ECDsa.Create();
-        key.ImportFromPem(publicKeyPem);
-        if (!key.VerifyData(manifest, Convert.FromBase64String(signature.Trim()), HashAlgorithmName.SHA256))
+        ArgumentNullException.ThrowIfNull(publicKeys);
+        byte[] signed = Convert.FromBase64String(signature.Trim());
+        if (!publicKeys.Any(pem => IsSignedBy(pem, manifest, signed)))
         {
             throw new CryptographicException("The update list signature is not valid.");
         }
@@ -50,6 +52,13 @@ public static class UpdateManifest
         }
 
         return new UpdateInfo(version, name, sha256, size);
+    }
+
+    private static bool IsSignedBy(string publicKeyPem, byte[] manifest, byte[] signature)
+    {
+        using var key = ECDsa.Create();
+        key.ImportFromPem(publicKeyPem);
+        return key.VerifyData(manifest, signature, HashAlgorithmName.SHA256);
     }
 
     // v1.4.x releases list the long name, because v1.3.x accepts nothing else. Later releases list the short one.

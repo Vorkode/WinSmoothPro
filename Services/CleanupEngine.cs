@@ -33,6 +33,7 @@ public sealed record CleanupOptions(
     List<BrowserProfileInfo> Browsers,
     bool CleanProtectedCaches = false,
     bool CleanAppCaches = false,
+    bool ResetPageFile = false,
     // Set when the app runs under another account than the person's own, for example elevated with a different
     // administrator. That account's folders and Recycle Bin are then left out.
     bool SkipUserFolders = false);
@@ -64,7 +65,10 @@ public sealed record CleanReport(
     MemoryCleanResult? MemoryResult,
     long EstimatedBytes,
     TimeSpan Duration,
-    IReadOnlyList<CleanupOperationResult> Operations);
+    IReadOnlyList<CleanupOperationResult> Operations,
+    long FreeDiskBefore = 0,
+    long FreeDiskAfter = 0,
+    bool NeedsAdministrator = false);
 
 public sealed record CleanupOperationResult(string Operation, string Status, string Detail, TimeSpan Duration);
 public sealed record SkippedCleanupItem(string Path, string Reason);
@@ -100,6 +104,11 @@ public static partial class CleanupEngine
         IgnoreInaccessible = false
     };
 
+    private const string InUseReason = "In use by a program";
+    private const string RedirectedReason = "Left alone, because a link leads it somewhere else";
+    private const string RestartReason = "Needed at the next restart";
+    private static readonly string[] RestartListValues = ["PendingFileRenameOperations", "PendingFileRenameOperations2"];
+
     private readonly record struct CleanTarget(string Path, DateTime? CutoffUtc = null);
 
     private enum ScanGroup { Temp, Browser, App, System, Shader }
@@ -111,6 +120,9 @@ public static partial class CleanupEngine
         public int Skipped;
         public int Blocked;
         public List<SkippedCleanupItem> SkippedItems { get; } = [];
+        public IReadOnlySet<string>? NeededAtRestart { get; init; }
+
+        public bool IsNeededAtRestart(string path) => NeededAtRestart?.Contains(path) == true;
 
         public void Skip(string path, string reason)
         {
@@ -226,18 +238,38 @@ public static partial class CleanupEngine
         appsClosed && !ProcessManager.IsInstallerRunning() && !IsTempNeededAfterRestart() ? ClosedAppsTempAge : TempMinimumAge;
 
     // Installers can leave files in Temp that Windows moves into place at the next restart.
-    private static bool IsTempNeededAfterRestart()
+    private static bool IsTempNeededAfterRestart() =>
+        ReadRestartList() is not { } files || files.Any(file => file.Contains(@"\Temp\", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The files Windows will move or delete at the next restart, or null if the list cannot be read.</summary>
+    private static IReadOnlySet<string>? ReadRestartList()
     {
         try
         {
             using RegistryKey? session = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager");
-            return session?.GetValue("PendingFileRenameOperations") is string[] files &&
-                files.Any(file => file.Contains(@"\Temp\", StringComparison.OrdinalIgnoreCase));
+            return ParseRestartList(RestartListValues.SelectMany(name => session?.GetValue(name) as string[] ?? []));
         }
         catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
         {
-            return true;
+            return null;
         }
+    }
+
+    /// <summary>Turns the registry entries, such as <c>*1\??\C:\file</c>, into plain paths.</summary>
+    public static IReadOnlySet<string> ParseRestartList(IEnumerable<string> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string entry in entries)
+        {
+            int start = entry.IndexOf(@"\??\", StringComparison.Ordinal);
+            if (start >= 0)
+            {
+                paths.Add(Path.TrimEndingDirectorySeparator(entry[(start + 4)..]));
+            }
+        }
+
+        return paths;
     }
 
     /// <summary>Asks Windows Update whether an installation is running. True if it cannot be told.</summary>
@@ -260,6 +292,20 @@ public static partial class CleanupEngine
             return ex.HResult != serviceDisabled;
         }
         catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>Runs <see cref="IsWindowsUpdateInstalling"/> off the caller's thread. True if Windows does not answer.</summary>
+    public static async Task<bool> CheckWindowsUpdateAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await Task.Run(IsWindowsUpdateInstalling, cancellationToken)
+                .WaitAsync(TimeSpan.FromSeconds(10), cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
         {
             return true;
         }
@@ -293,6 +339,27 @@ public static partial class CleanupEngine
             yield return Path.Combine(windows, "Minidump");
             yield return Path.Combine(windows, "LiveKernelReports");
             yield return Path.Combine(windows, "MEMORY.DMP");
+            if (SystemTelemetry.IsAdministrator())
+            {
+                foreach (string log in GetOldUpdateLogs(Path.Combine(windows, @"Logs\CBS")))
+                {
+                    yield return log;
+                }
+            }
+        }
+    }
+
+    /// <summary>The closed Windows update logs. CBS.log, the one Windows writes to, is never among them.</summary>
+    public static IReadOnlyList<string> GetOldUpdateLogs(string folder)
+    {
+        try
+        {
+            return [.. Directory.EnumerateFiles(folder, "CbsPersist_*")
+                .Where(file => Path.GetExtension(file).ToUpperInvariant() is ".LOG" or ".CAB")];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
         }
     }
 
@@ -410,10 +477,10 @@ public static partial class CleanupEngine
             FileAttributes attributes = File.GetAttributes(dir);
             if ((attributes & FileAttributes.Directory) == 0)
             {
-                return new FolderSize(new FileInfo(dir).Length, false);
+                return new FolderSize(SafeDelete.SizeOnDisk(new FileInfo(dir)), false);
             }
 
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
+            if ((attributes & FileAttributes.ReparsePoint) != 0 || SafeDelete.IsRedirected(dir))
             {
                 return new FolderSize(0, false);
             }
@@ -459,7 +526,7 @@ public static partial class CleanupEngine
                     }
                     else if (item is FileInfo file && !IsNewerThan(file, cutoffUtc))
                     {
-                        total += file.Length;
+                        total += SafeDelete.SizeOnDisk(file);
                     }
                 }
             }
@@ -481,12 +548,26 @@ public static partial class CleanupEngine
     {
         try
         {
-            long length = new FileInfo(path).Length;
-            if (Path.GetDirectoryName(path) is string folder &&
-                SafeDelete.ResolveFolder(folder) is string finalRoot &&
-                SafeDelete.TryDelete(path, finalRoot))
+            if (Path.GetDirectoryName(path) is not string folder)
             {
-                tally.Freed += length;
+                return;
+            }
+
+            if (SafeDelete.IsRedirected(folder))
+            {
+                tally.Skip(path, RedirectedReason);
+                return;
+            }
+
+            if (tally.IsNeededAtRestart(path))
+            {
+                tally.Skip(path, RestartReason);
+                return;
+            }
+
+            if (SafeDelete.ResolveFolder(folder) is string finalRoot && SafeDelete.TryDelete(path, finalRoot, out long freed))
+            {
+                tally.Freed += freed;
                 tally.Deleted++;
             }
         }
@@ -496,13 +577,13 @@ public static partial class CleanupEngine
         }
         catch (IOException)
         {
-            tally.Skip(path, "File is locked or unavailable");
+            tally.Skip(path, InUseReason);
         }
     }
 
     public static (long bytesFreed, int filesDeleted, int filesSkipped, List<SkippedCleanupItem> skippedItems, int blocked) CleanDirectoryContents(string rootDir, DateTime? cutoffUtc, CancellationToken cancellationToken)
     {
-        var tally = new CleanTally();
+        var tally = new CleanTally { NeededAtRestart = ReadRestartList() };
         CleanInto(tally, rootDir, cutoffUtc, cancellationToken);
         return (tally.Freed, tally.Deleted, tally.Skipped, tally.SkippedItems, tally.Blocked);
     }
@@ -533,6 +614,12 @@ public static partial class CleanupEngine
 
         if ((rootAttributes & FileAttributes.ReparsePoint) != 0)
         {
+            return;
+        }
+
+        if (SafeDelete.IsRedirected(rootDir))
+        {
+            tally.Skip(rootDir, RedirectedReason);
             return;
         }
 
@@ -574,10 +661,15 @@ public static partial class CleanupEngine
                             continue;
                         }
 
-                        long len = info.Length;
-                        if (SafeDelete.TryDelete(file, finalRoot))
+                        if (tally.IsNeededAtRestart(file))
                         {
-                            tally.Freed += len;
+                            tally.Skip(file, RestartReason);
+                            continue;
+                        }
+
+                        if (SafeDelete.TryDelete(file, finalRoot, out long freed))
+                        {
+                            tally.Freed += freed;
                             tally.Deleted++;
                         }
                     }
@@ -591,7 +683,7 @@ public static partial class CleanupEngine
                     }
                     catch (IOException)
                     {
-                        tally.Skip(file, "File is locked or unavailable");
+                        tally.Skip(file, InUseReason);
                     }
                     catch
                     {
@@ -634,6 +726,11 @@ public static partial class CleanupEngine
         {
             cancellationToken.ThrowIfCancellationRequested();
             string sub = dirsToRemove.Pop();
+            if (tally.IsNeededAtRestart(sub))
+            {
+                continue;
+            }
+
             try
             {
                 SafeDelete.TryDelete(sub, finalRoot);
@@ -752,6 +849,8 @@ public static partial class CleanupEngine
         int dnsAttempts = 0;
         bool recycleEmptied = false;
         MemoryCleanResult? memRes = null;
+        long freeBefore = SystemTelemetry.Capture().FreeDiskBytes;
+        bool needsAdministrator = false;
 
         CleanReport BuildReport() => new(
             totalFreed,
@@ -766,7 +865,10 @@ public static partial class CleanupEngine
             memRes,
             estimatedBytes,
             timer.Elapsed,
-            operations);
+            operations,
+            freeBefore,
+            SystemTelemetry.Capture().FreeDiskBytes,
+            needsAdministrator);
 
         void AddAppsResult(ProcessCloseReport closeReport, TimeSpan duration, string note)
         {
@@ -797,13 +899,21 @@ public static partial class CleanupEngine
                 }
             }
 
+            // Asked again here, because an update can start while the question is open or while apps close.
+            if (opts.CleanProtectedCaches && !AppRuntime.IsStoreEdition && SystemTelemetry.IsAdministrator() &&
+                await CheckWindowsUpdateAsync(cancellationToken).ConfigureAwait(false))
+            {
+                opts = opts with { CleanProtectedCaches = false };
+                operations.Add(new CleanupOperationResult("Windows Update Cache", "Skipped", "Windows is installing updates", TimeSpan.Zero));
+            }
+
             await Task.Run(() =>
             {
                 void CleanGroup(string name, int percent, string message, IEnumerable<CleanTarget> targets, IReadOnlyList<SkippedCleanupItem>? leftAlone = null, string note = "")
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var operationTimer = Stopwatch.StartNew();
-                    var tally = new CleanTally();
+                    var tally = new CleanTally { NeededAtRestart = ReadRestartList() };
                     bool finished = false;
                     progress?.Report((percent, message));
                     try
@@ -833,6 +943,7 @@ public static partial class CleanupEngine
                         string detail = $"{tally.Deleted} deleted; {tally.Skipped} skipped{note}";
                         if (tally.Blocked > 0)
                         {
+                            needsAdministrator |= !SystemTelemetry.IsAdministrator();
                             detail += SystemTelemetry.IsAdministrator() ? $"; {tally.Blocked} protected by Windows" : $"; {tally.Blocked} need Administrator rights";
                         }
 
@@ -935,6 +1046,18 @@ public static partial class CleanupEngine
                     operationTimer.Elapsed));
             }
 
+#if !STORE_EDITION
+            if (opts.ResetPageFile)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var pageTimer = Stopwatch.StartNew();
+                var (pageStatus, pageDetail) = SystemTelemetry.IsAdministrator()
+                    ? PageFileReset.Schedule()
+                    : ("Skipped", "Needs Administrator");
+                operations.Add(new CleanupOperationResult("Page file reset", pageStatus, pageDetail, pageTimer.Elapsed));
+            }
+
+#endif
             if (opts.RunStandbyMemoryCleaner || opts.QuickRamTrimOnly)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -944,7 +1067,10 @@ public static partial class CleanupEngine
                 memRes = await NativeMemoryEngine.CleanMemoryAsync(includeStandbyPurge: wantKernelStandby, cancellationToken: cancellationToken).ConfigureAwait(false);
                 operationTimer.Stop();
                 string memStatus = (!wantKernelStandby || memRes.KernelStandbyPurged) ? "Succeeded" : "Partial";
-                operations.Add(new CleanupOperationResult("Memory Cleanup", memStatus, $"{memRes.ProcessesTrimmed} processes trimmed", operationTimer.Elapsed));
+                operations.Add(new CleanupOperationResult("Memory Cleanup", memStatus, memStatus == "Succeeded"
+                    ? $"{memRes.ProcessesTrimmed} processes trimmed"
+                    : $"{memRes.ProcessesTrimmed} processes trimmed; standby list not cleared"
+                        + (SystemTelemetry.IsAdministrator() ? "" : ", needs Administrator"), operationTimer.Elapsed));
             }
         }
         catch (OperationCanceledException)

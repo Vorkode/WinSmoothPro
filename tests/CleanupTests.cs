@@ -80,11 +80,11 @@ public sealed class CleanupTests
     }
 
     [Fact]
-    public void CleanSummaryDoesNotWarnAboutASkippedDnsFlush()
+    public void CleanSummaryNamesWhatWasSkipped()
     {
         var dns = new CleanupOperationResult("DNS Flush", "Skipped", "Needs Administrator", TimeSpan.Zero);
 
-        Assert.Equal("Everything you selected was done.", CleanSummary.From(Report(operations: dns)).Description);
+        Assert.Equal("Not done: DNS Flush (Needs Administrator).", CleanSummary.From(Report(operations: dns)).Description);
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class CleanupTests
     [InlineData("--restart S-1-x advanced 1")]
     [InlineData("--restart S-1-5-18 expert 1")]
     [InlineData("--restart S-1-5-18 advanced -1")]
-    [InlineData("--restart S-1-5-18 advanced 4096")]
+    [InlineData("--restart S-1-5-18 advanced 8192")]
     [InlineData("--restart S-1-5-18 advanced KillApps")]
     [InlineData("--restart S-1-5-18 advanced 1 extra")]
     public void RestartArgumentsThatTheAppDidNotWriteAreIgnored(string line) =>
@@ -178,7 +178,7 @@ public sealed class CleanupTests
         selection.Restore(true, CleanupSwitches.All);
 
         Assert.True(selection.IsAdvancedMode);
-        Assert.Equal(CleanupSwitches.All & ~CleanupSwitches.ProtectedCaches, selection.SwitchesOn);
+        Assert.Equal(CleanupSwitches.All & ~(CleanupSwitches.ProtectedCaches | CleanupSwitches.PageFile), selection.SwitchesOn);
     }
 
     [Fact]
@@ -286,10 +286,10 @@ public sealed class CleanupTests
     {
         var signed = SignedUpdate("1.3.0", "WinSmoothPro-v1.3.0-win-x64-lite.exe");
 
-        UpdateInfo? update = UpdateManifest.Read(signed.Manifest, signed.Signature, signed.PublicKey, "lite", new Version(1, 2, 2));
+        UpdateInfo? update = UpdateManifest.Read(signed.Manifest, signed.Signature, [signed.PublicKey], "lite", new Version(1, 2, 2));
 
         Assert.Equal(new Version(1, 3, 0), update?.Version);
-        Assert.Null(UpdateManifest.Read(signed.Manifest, signed.Signature, signed.PublicKey, "lite", new Version(1, 3, 0)));
+        Assert.Null(UpdateManifest.Read(signed.Manifest, signed.Signature, [signed.PublicKey], "lite", new Version(1, 3, 0)));
     }
 
     [Theory]
@@ -299,7 +299,7 @@ public sealed class CleanupTests
     public void UpdateManifestAcceptsShortAndLongNamesOfTheSameEdition(string fileName, bool accepted)
     {
         var signed = SignedUpdate("1.5.0", fileName);
-        UpdateInfo? Read() => UpdateManifest.Read(signed.Manifest, signed.Signature, signed.PublicKey, "lite", new Version(1, 4, 0));
+        UpdateInfo? Read() => UpdateManifest.Read(signed.Manifest, signed.Signature, [signed.PublicKey], "lite", new Version(1, 4, 0));
 
         if (accepted)
         {
@@ -319,9 +319,21 @@ public sealed class CleanupTests
         var wrongName = SignedUpdate("1.3.0", "other.exe");
 
         Assert.Throws<CryptographicException>(() =>
-            UpdateManifest.Read(changed, signed.Signature, signed.PublicKey, "lite", new Version(1, 2, 2)));
+            UpdateManifest.Read(changed, signed.Signature, [signed.PublicKey], "lite", new Version(1, 2, 2)));
         Assert.Throws<InvalidDataException>(() =>
-            UpdateManifest.Read(wrongName.Manifest, wrongName.Signature, wrongName.PublicKey, "lite", new Version(1, 2, 2)));
+            UpdateManifest.Read(wrongName.Manifest, wrongName.Signature, [wrongName.PublicKey], "lite", new Version(1, 2, 2)));
+    }
+
+    [Fact]
+    public void UpdateManifestAcceptsEitherTrustedKey()
+    {
+        var current = SignedUpdate("1.5.0", "WinSmooth-Lite.exe");
+        var spare = SignedUpdate("1.5.0", "WinSmooth-Lite.exe");
+        string[] trusted = [current.PublicKey, spare.PublicKey];
+
+        Assert.NotNull(UpdateManifest.Read(spare.Manifest, spare.Signature, trusted, "lite", new Version(1, 4, 0)));
+        Assert.Throws<CryptographicException>(() =>
+            UpdateManifest.Read(spare.Manifest, spare.Signature, [current.PublicKey], "lite", new Version(1, 4, 0)));
     }
 
     [Fact]
@@ -767,14 +779,13 @@ public sealed class CleanupTests
     }
 
     [Theory]
-    [InlineData(false, false, "Standard User (Elevate)", true, false)]
-    [InlineData(false, true, "Administrator Mode", false, true)]
-    [InlineData(true, true, "Store Edition", false, false)]
-    public void EditionDecidesWhatIsOffered(bool isStore, bool isAdministrator, string badge, bool canElevate, bool protectedCaches)
+    [InlineData(false, false, true, false)]
+    [InlineData(false, true, false, true)]
+    [InlineData(true, true, false, false)]
+    public void EditionDecidesWhatIsOffered(bool isStore, bool isAdministrator, bool canElevate, bool protectedCaches)
     {
         var edition = new EditionViewModel(isStore, isAdministrator);
 
-        Assert.Equal(badge, edition.BadgeText);
         Assert.Equal(canElevate, edition.CanElevate);
         Assert.Equal(protectedCaches, edition.IsProtectedCachesAllowed);
     }

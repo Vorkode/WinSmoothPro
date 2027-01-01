@@ -52,7 +52,11 @@ public static partial class ProcessManager
         "narrator", "magnify", "osk", "nvda", "jfw",
 
         // Stopping a virtual machine this way is like pulling its power cable.
-        "vmware-vmx", "vboxheadless", "vboxsvc"
+        "vmware-vmx", "vboxheadless", "vboxsvc", "virtualboxvm", "vmmem", "vmmemwsl", "vmwp",
+        "qemu-system-x86_64", "qemu-system-x86_64w",
+
+        // Keep keys ready for signing and signing in.
+        "keyboxd", "gpg-agent", "dirmngr", "scdaemon", "ssh-agent"
     };
 
     // Security, driver, hardware and VPN software, matched by its install folder.

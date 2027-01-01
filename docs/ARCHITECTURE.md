@@ -7,14 +7,17 @@
 ```text
 WinSmoothPro/
 ├── App.xaml / App.xaml.cs          # WPF application entry point & global exception guard
-├── MainWindow.xaml / .xaml.cs      # Fluent Dark & Light Indigo-Purple UI, radial telemetry gauges, Standard/Advanced modes
+├── MainWindow.xaml / .xaml.cs      # Fluent dark & light violet UI, radial telemetry gauges, Standard/Advanced modes
 ├── RunLogWindow.xaml / .xaml.cs    # Themed Run Log & Developer Diagnostics viewer
 ├── ThemedDialog.xaml / .xaml.cs    # Themed confirmation, info, and warning pop-up dialogs
 ├── app.manifest                    # asInvoker execution level + Windows 10/11 + PerMonitorV2 DPI
 ├── WinSmoothPro.csproj             # .NET 10 WPF project configuration (Desktop & StoreEdition builds)
 ├── Themes/
-│   ├── DarkTheme.xaml              # Default Indigo + Purple dark Fluent color palette
-│   └── LightTheme.xaml             # Pearl-frost Indigo + Purple light Fluent color palette
+│   ├── DarkTheme.xaml              # Default violet dark color palette
+│   ├── LightTheme.xaml             # Violet light color palette
+│   ├── ContrastTheme.xaml          # Windows high contrast colors
+│   ├── Controls.xaml               # Control styles shared by every window
+│   └── *.cs                        # Small controls used by the rows and texts
 ├── Services/
 │   ├── AppCacheLocator.cs          # Finds rebuildable app and developer tool caches by their known layout
 │   ├── AppInfo.cs                  # App name and version, read from the build
@@ -23,12 +26,18 @@ WinSmoothPro/
 │   ├── AppWindows.cs               # Lists open windows and asks them to close ([LibraryImport])
 │   ├── BoundedLogBuffer.cs         # 500-line capped in-memory log buffer for flat memory usage
 │   ├── CleanupEngine.cs            # Safe disk scanner, browser cache detector, & native DNS/cleanup executor
+│   ├── DeliveryOptimizationCache.cs # Clears the Delivery Optimization cache through Windows
 │   ├── DiagnosticLog.cs            # Redacted structured developer diagnostics ([GeneratedRegex])
 │   ├── IWindowService.cs           # What the view models need from the window, replaceable in tests
+│   ├── DllSearchPath.cs            # Loads Windows DLLs from System32 only
 │   ├── NativeMemoryEngine.cs       # Working-set trimming + desktop kernel Standby Memory List purge
+│   ├── PageFileReset.cs            # Wipes the page file at the next restart, once (desktop only)
 │   ├── ProcessManager.cs           # User-session app closer with strict OS process protection
+│   ├── RecycleBin.cs               # Size and emptying of the Recycle Bin
 │   ├── RingGeometryHelper.cs       # Frozen StreamGeometry arc builder for live RAM & Disk gauges
 │   ├── SafeDelete.cs               # Deletes through a verified handle, so links cannot redirect a delete
+│   ├── TextScale.cs                # Follows the Windows text size setting
+│   ├── Wmi.cs                      # Small helper for Windows management queries
 │   ├── SystemTelemetry.cs          # RAM & dynamic system drive telemetry + Administrator check
 │   ├── ThemeManager.cs             # Live Dark/Light ResourceDictionary switcher & local preference store
 │   ├── UpdateManifest.cs           # Checks the signature and contents of update.json

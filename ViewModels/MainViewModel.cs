@@ -26,6 +26,7 @@ public sealed partial class MainViewModel : ObservableObject
         Selection.PropertyChanged += (_, _) =>
         {
             UpdateCommands();
+            OnPropertyChanged(nameof(ShowElevateNotice));
             // The old total does not match the new selection.
             if (_lastScan is not null && Operation.IsFree)
             {
@@ -67,6 +68,9 @@ public sealed partial class MainViewModel : ObservableObject
     public UpdateViewModel Update { get; }
 
     public ScanSizes Sizes { get; } = new();
+
+    /// <summary>True when something that is switched on needs Administrator and the app can still get it.</summary>
+    public bool ShowElevateNotice => Edition.CanElevate && Selection.HasAdministratorItems;
 
     private bool IsFree => Operation.IsFree;
 
@@ -136,7 +140,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task CleanAsync()
     {
         CleanupOptions options = Selection.BuildOptions(_browsers);
-        if (options.CleanProtectedCaches && CleanupEngine.IsWindowsUpdateInstalling())
+        if (options.CleanProtectedCaches && await IsWindowsUpdatingAsync())
         {
             Ask(Dialogs.WindowsIsUpdating());
             return;
@@ -162,6 +166,20 @@ public sealed partial class MainViewModel : ObservableObject
                 ShowCleanResult(report, isCancelled: false);
             },
             whenCancelled: ShowCancelledCleanup);
+    }
+
+    // Buttons stay off while Windows answers, so nothing else can start.
+    private async Task<bool> IsWindowsUpdatingAsync()
+    {
+        Operation.IsConfirming = true;
+        try
+        {
+            return await CleanupEngine.CheckWindowsUpdateAsync();
+        }
+        finally
+        {
+            Operation.IsConfirming = false;
+        }
     }
 
     /// <summary>Shows what a cancelled cleanup had already done.</summary>

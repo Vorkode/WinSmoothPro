@@ -152,7 +152,7 @@
 
                             <Border Grid.Row="1" Margin="20,0,20,12" Padding="14,6,6,6" CornerRadius="6"
                                     Background="{DynamicResource NoticeBrush}"
-                                    Visibility="{Binding Edition.CanElevate, Converter={StaticResource ShowWhen}}">
+                                    Visibility="{Binding ShowElevateNotice, Converter={StaticResource ShowWhen}}">
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource TonalButton}" FontSize="12" Padding="12,5"
                                             Content="Restart as Administrator" Command="{Binding ElevateCommand}"/>
@@ -192,7 +192,7 @@
 
                                         <StackPanel Visibility="{Binding Selection.IsStandardMode, Converter={StaticResource ShowWhen}}">
                                             <local:OptionRow Icon="&#xE968;" Title="DNS cache"
-                                                             Description="Newer Windows versions allow this only for Administrators."
+                                                             Description="{Binding Edition.DnsDescription}"
                                                              IsChecked="{Binding Selection.QuickDns}"/>
                                             <local:OptionRow Icon="&#xE950;" Title="Memory trim"
                                                              Description="Frees memory for a moment. Apps may feel slower at first."
@@ -205,7 +205,7 @@
                                         <StackPanel Visibility="{Binding Selection.IsAdvancedMode, Converter={StaticResource ShowWhen}}">
                                             <TextBlock Style="{StaticResource TitleText}" Foreground="{DynamicResource AccentTextBrush}" Text="Advanced" Margin="20,18,20,4"/>
                                             <local:OptionRow Icon="&#xE9D9;" Title="Error reports and crash dumps"
-                                                             Description="Some of them can only be deleted by an Administrator."
+                                                             Description="{Binding Edition.DetailedDescription}"
                                                              Amount="{Binding Sizes.Detailed}" IsChecked="{Binding Selection.DetailedSystem}"/>
                                             <local:OptionRow Icon="&#xE777;" Title="Prefetch and Windows Update cache"
                                                              Description="Apps may start slower. Updates may download again."
@@ -232,8 +232,26 @@
                                                              Description="DirectX, NVIDIA, AMD and Intel. Games and apps build it again."
                                                              Amount="{Binding Sizes.Shader}" IsChecked="{Binding Selection.ShaderThumb}"/>
                                             <local:OptionRow Icon="&#xE968;" Title="DNS cache"
-                                                             Description="Newer Windows versions allow this only for Administrators."
+                                                             Description="{Binding Edition.DnsDescription}"
                                                              IsChecked="{Binding Selection.DnsFlush}"/>
+                                            <local:OptionRow Icon="&#xE7F1;" Title="Reset page file at restart"
+                                                             Description="Wipes it once. That restart is slower."
+                                                             IsChecked="{Binding Selection.PageFile}"
+                                                             IsEnabled="{Binding Selection.IsProtectedCachesAllowed}"
+                                                             Visibility="{Binding Edition.IsDesktopEdition, Converter={StaticResource ShowWhen}}">
+                                                <local:OptionRow.Style>
+                                                    <Style TargetType="local:OptionRow" BasedOn="{StaticResource {x:Type local:OptionRow}}">
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Selection.IsProtectedCachesAllowed}" Value="False">
+                                                                <Setter Property="IsDimmed" Value="True"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Edition.CanElevate}" Value="True">
+                                                                <Setter Property="Amount" Value="{x:Static local:MainWindow.NeedsAdministrator}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </local:OptionRow.Style>
+                                            </local:OptionRow>
                                             <local:OptionRow Style="{StaticResource OwnItemRow}" Icon="&#xE74D;" Title="Recycle Bin"
                                                              Description="Permanently deletes its items on all drives."
                                                              Amount="{Binding Sizes.RecycleBin}" IsChecked="{Binding Selection.RecycleBin}"/>

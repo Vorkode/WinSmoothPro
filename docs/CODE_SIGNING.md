@@ -9,7 +9,7 @@ Every release has **GitHub Build Provenance Attestation** and **SHA-256 checksum
 The Lite and Portable editions install an update only if `update.json` is signed with the project's own key. This key is free and is not a Windows certificate, so it does not affect SmartScreen.
 
 - **Repository Secrets:** `UPDATE_SIGNING_KEY` (the whole password-protected private key file) and `UPDATE_SIGNING_KEY_PASSWORD`.
-- **Public key:** `Assets/update-public.pem`, which is built into the app. `release.yml` stops if the two do not match.
+- **Public key:** `Assets/update-public.pem`, which is built into the app. A second public key, `Assets/update-public-2.pem`, may sit beside it; make it with `.github/tools/new-update-key.ps1` and keep its private file offline. `release.yml` stops if the two do not match.
 - **Backup:** Keep the private key and its password somewhere safe outside the repository. Without them, installed versions cannot accept new updates.
 
 ---

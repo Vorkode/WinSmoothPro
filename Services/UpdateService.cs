@@ -13,7 +13,7 @@ namespace WinSmoothPro.Services;
 public static class UpdateService
 {
     private const string LatestDownload = "https://github.com/Vorkode/WinSmoothPro/releases/latest/download/";
-    private const string PublicKeyResource = "WinSmoothPro.update-public.pem";
+    private const string PublicKeyPrefix = "WinSmoothPro.update-public";
     private const int MaxListBytes = 64 * 1024;
 
     private static readonly HttpClient ListClient = new() { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = MaxListBytes };
@@ -34,7 +34,7 @@ public static class UpdateService
         string signature = await ListClient.GetStringAsync(new Uri(LatestDownload + "update.json.sig"), cancellationToken);
         Version assembly = typeof(UpdateService).Assembly.GetName().Version!;
         var current = new Version(assembly.Major, assembly.Minor, assembly.Build);
-        return UpdateManifest.Read(manifest, signature, ReadPublicKey(), Edition!, current);
+        return UpdateManifest.Read(manifest, signature, ReadPublicKeys(), Edition!, current);
     }
 
     /// <summary>Downloads, verifies and swaps the EXE. The caller restarts from the same path.</summary>
@@ -112,12 +112,21 @@ public static class UpdateService
         }
     }
 
-    private static string ReadPublicKey()
+    // A release signed with any of these is accepted, so a lost private key does not strand installed copies.
+    private static string[] ReadPublicKeys()
     {
-        using Stream stream = typeof(UpdateService).Assembly.GetManifestResourceStream(PublicKeyResource)
-            ?? throw new InvalidOperationException("The update public key is missing from this build.");
-        using var reader = new StreamReader(stream);
-        return reader.ReadToEnd();
+        var assembly = typeof(UpdateService).Assembly;
+        string[] names = [.. assembly.GetManifestResourceNames().Where(name => name.StartsWith(PublicKeyPrefix, StringComparison.Ordinal))];
+        if (names.Length == 0)
+        {
+            throw new InvalidOperationException("The update public key is missing from this build.");
+        }
+
+        return [.. names.Select(name =>
+        {
+            using var reader = new StreamReader(assembly.GetManifestResourceStream(name)!);
+            return reader.ReadToEnd();
+        })];
     }
 
     private static void TryDelete(string path)

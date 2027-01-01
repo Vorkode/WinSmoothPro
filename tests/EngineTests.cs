@@ -210,6 +210,120 @@ public sealed class EngineTests
     }
 
     [Fact]
+    public void FileThatIsOpenIsKeptAndAFileWithASecondNameFreesNothing()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            string open = Path.Combine(root.FullName, "open.bin");
+            File.WriteAllBytes(open, new byte[100]);
+            string final = SafeDelete.ResolveFolder(root.FullName)!;
+
+            using (new FileStream(open, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                Assert.Throws<IOException>(() => SafeDelete.TryDelete(open, final, out _));
+                Assert.True(File.Exists(open));
+            }
+
+            string other = Path.Combine(root.FullName, "other.bin");
+            Assert.True(CreateHardLink(other, open, IntPtr.Zero));
+            Assert.True(SafeDelete.TryDelete(other, final, out long freed));
+            Assert.Equal(0, freed);
+            Assert.True(SafeDelete.TryDelete(open, final, out freed));
+            Assert.Equal(100, freed);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FolderReachedThroughALinkIsNotCleaned()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            string outside = root.CreateSubdirectory(Path.Combine("outside", "cache")).FullName;
+            string keep = Path.Combine(outside, "keep.txt");
+            File.WriteAllText(keep, "keep");
+            string junction = Path.Combine(root.FullName, "link");
+            using (var mklink = System.Diagnostics.Process.Start("cmd.exe", $"/c mklink /J \"{junction}\" \"{Path.Combine(root.FullName, "outside")}\""))
+            {
+                mklink.WaitForExit();
+                Assert.Equal(0, mklink.ExitCode);
+            }
+
+            try
+            {
+                var result = CleanupEngine.CleanDirectoryContents(Path.Combine(junction, "cache"), null, CancellationToken.None);
+
+                Assert.Equal(0, result.filesDeleted);
+                Assert.True(File.Exists(keep));
+                Assert.False(SafeDelete.IsRedirected(outside));
+            }
+            finally
+            {
+                Directory.Delete(junction);
+            }
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void RestartListIsReadAsPlainPaths() =>
+        Assert.Equal(
+            [@"C:\Temp\a.dll", @"C:\Windows\b.dll"],
+            CleanupEngine.ParseRestartList([@"\??\C:\Temp\a.dll", "", @"!\??\C:\Windows\b.dll", @"*1\??\c:\temp\A.DLL"]).Order());
+
+    [Fact]
+    public void OnlyClosedUpdateLogsAreListed()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            foreach (string name in new[] { "CBS.log", "CbsPersist_1.log", "CbsPersist_2.cab", "CbsPersist_3.txt" })
+            {
+                File.WriteAllText(Path.Combine(root.FullName, name), "x");
+            }
+
+            Assert.Equal(["CbsPersist_1.log", "CbsPersist_2.cab"], CleanupEngine.GetOldUpdateLogs(root.FullName).Select(Path.GetFileName).Order());
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void PageFileTaskRunsAsWindowsAndRemovesItself()
+    {
+        string xml = System.Xml.Linq.XDocument.Parse(PageFileReset.TaskXml()).ToString();
+
+        Assert.Contains("S-1-5-18", xml, StringComparison.Ordinal);
+        Assert.Contains("/d 0 /f", xml, StringComparison.Ordinal);
+        Assert.Contains("/delete /tn", xml, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PageFileResetStaysOffUntilChosen()
+    {
+        var selection = new WinSmoothPro.ViewModels.CleanupSelectionViewModel { IsAdvancedMode = true };
+        selection.SelectAll();
+        Assert.False(selection.BuildOptions([]).ResetPageFile);
+
+        selection.PageFile = true;
+        Assert.True(selection.BuildOptions([]).ResetPageFile);
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateHardLink(string name, string existing, IntPtr security);
+
+    [Fact]
     public void RecycleBinSizeCountsInTheScanTotal()
     {
         var report = new ScanReport(1, 2, 3, 4, [], 5, 6);

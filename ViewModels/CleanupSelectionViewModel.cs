@@ -60,6 +60,9 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
     /// <summary>Stays off while the app does not run as Administrator.</summary>
     public bool ProtectedCaches { get; set => SetProperty(ref field, value && IsProtectedCachesAllowed); }
 
+    /// <summary>Only as Administrator, and never switched on by Select all.</summary>
+    public bool PageFile { get; set => SetProperty(ref field, value && IsProtectedCachesAllowed); }
+
     /// <summary>False when the app runs as another account, because these items would then clean that account.</summary>
     [ObservableProperty]
     public partial bool IsUserItemsAllowed { get; set; } = true;
@@ -76,7 +79,8 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         (StandbyMemory ? CleanupSwitches.StandbyMemory : 0) |
         (ShaderThumb ? CleanupSwitches.ShaderThumb : 0) |
         (DnsFlush ? CleanupSwitches.DnsFlush : 0) |
-        (RecycleBin ? CleanupSwitches.RecycleBin : 0);
+        (RecycleBin ? CleanupSwitches.RecycleBin : 0) |
+        (PageFile ? CleanupSwitches.PageFile : 0);
 
     /// <summary>Sets the mode and every switch. Options that are not allowed stay off.</summary>
     public void Restore(bool isAdvancedMode, CleanupSwitches on)
@@ -94,11 +98,15 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         ShaderThumb = on.HasFlag(CleanupSwitches.ShaderThumb);
         DnsFlush = on.HasFlag(CleanupSwitches.DnsFlush);
         RecycleBin = on.HasFlag(CleanupSwitches.RecycleBin);
+        PageFile = on.HasFlag(CleanupSwitches.PageFile);
     }
+
+    /// <summary>True when a switched-on item is only complete with Administrator rights.</summary>
+    public bool HasAdministratorItems => NormalTemp || (IsAdvancedMode ? DetailedSystem || DnsFlush || StandbyMemory : QuickDns);
 
     public int SelectedCount => new[] { KillApps, NormalTemp, Browsers, AppCaches }
         .Concat(IsAdvancedMode
-            ? new[] { DetailedSystem, ProtectedCaches, StandbyMemory, ShaderThumb, DnsFlush, RecycleBin }
+            ? new[] { DetailedSystem, ProtectedCaches, StandbyMemory, ShaderThumb, DnsFlush, RecycleBin, PageFile }
             : new[] { QuickDns, QuickRam })
         .Count(selected => selected);
 
@@ -129,6 +137,7 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         ShaderThumb = false;
         DnsFlush = false;
         RecycleBin = false;
+        PageFile = false;
     }
 
     public void ResetDefaults()
@@ -143,6 +152,7 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         ShaderThumb = false;
         DnsFlush = true;
         RecycleBin = false;
+        PageFile = false;
     }
 
     public CleanupOptions BuildOptions(List<BrowserProfileInfo> browsers) => new(
@@ -158,6 +168,7 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         Browsers: browsers,
         CleanProtectedCaches: IsAdvancedMode && ProtectedCaches,
         CleanAppCaches: AppCaches,
+        ResetPageFile: IsAdvancedMode && PageFile,
         SkipUserFolders: !IsUserItemsAllowed);
 
     partial void OnIsProtectedCachesAllowedChanged(bool value)

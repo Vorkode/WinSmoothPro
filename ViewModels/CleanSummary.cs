@@ -16,6 +16,12 @@ public sealed record CleanSummary(string Title, string Description, IReadOnlyLis
             new("Files deleted", Count(report.FilesDeleted)),
         };
 
+        if (report.FreeDiskBefore > 0 && report.FreeDiskAfter > 0)
+        {
+            rows.Add(new ResultRow("Free disk space before", SystemTelemetry.FormatBytes(report.FreeDiskBefore)));
+            rows.Add(new ResultRow("Free disk space after", SystemTelemetry.FormatBytes(report.FreeDiskAfter)));
+        }
+
         if (report.FilesSkipped > 0)
         {
             rows.Add(new ResultRow("Files kept (in use or locked)", Count(report.FilesSkipped)));
@@ -57,6 +63,18 @@ public sealed record CleanSummary(string Title, string Description, IReadOnlyLis
             : report.Operations.Any(op => op.Status is "Failed" or "Partial")
                 ? "Some steps were not completed. See the list below."
                 : "Everything you selected was done.";
+
+        string[] notDone = [.. report.Operations.Where(op => op.Status == "Skipped").Select(op => $"{op.Operation} ({op.Detail})")];
+        if (report.NeedsAdministrator)
+        {
+            notDone = [.. notDone, "some folders (need Administrator)"];
+        }
+
+        if (notDone.Length > 0)
+        {
+            string line = $"Not done: {string.Join(", ", notDone)}.";
+            description = description == "Everything you selected was done." ? line : $"{description} {line}";
+        }
 
         return new CleanSummary(title, description, rows);
     }

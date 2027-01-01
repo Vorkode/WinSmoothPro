@@ -25,7 +25,8 @@ public enum CleanupSwitches
     ShaderThumb = 1 << 9,
     DnsFlush = 1 << 10,
     RecycleBin = 1 << 11,
-    All = (1 << 12) - 1,
+    PageFile = 1 << 12,
+    All = (1 << 13) - 1,
 }
 
 /// <summary>What the copy started as Administrator takes over: who started it, the mode and the switches.</summary>

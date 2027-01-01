@@ -6,6 +6,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.3] - 2027-01-02
+
+### Added
+- Cleanup of old Windows update logs, as Administrator.
+- Option to wipe the page file at the next restart.
+- Free disk space before and after a cleanup.
+- Support for a second update key.
+
+### Changed
+- Administrator notices show only when they apply, and the result names what was not done.
+- Signing helpers and more virtual machine programs are never closed.
+
+### Fixed
+- Cleaning no longer follows a linked parent folder.
+- Files that a program has open are kept and no longer counted as deleted.
+- Space freed is measured on disk, not by file length.
+- Files waiting for the next restart are kept.
+- Windows Update is checked again right before its files are cleaned, without freezing the window.
+
 ## [1.4.2] - 2026-12-31
 
 ### Added

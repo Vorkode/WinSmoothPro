@@ -18,6 +18,7 @@ public static partial class SafeDelete
     private const uint OpenExisting = 3;
     private const uint BackupSemantics = 0x02000000;
     private const uint OpenReparsePoint = 0x00200000;
+    private const int FileStandardInfoClass = 1;
     private const int FileAttributeTagInfoClass = 9;
     private const int FileDispositionInfoExClass = 21;
     private const uint DispositionDeleteIgnoringReadOnly = 0x1 | 0x10;
@@ -28,6 +29,26 @@ public static partial class SafeDelete
         public uint Attributes;
         public uint ReparseTag;
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StandardInfo
+    {
+        public long AllocationSize;
+        public long EndOfFile;
+        public uint NumberOfLinks;
+        public byte DeletePending;
+        public byte Directory;
+    }
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetLongPathNameW", SetLastError = true)]
+    private static unsafe partial uint GetLongPathName(char* shortPath, char* longPath, uint length);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetCompressedFileSizeW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial uint GetCompressedFileSize(string name, out uint high);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetFileInformationByHandleEx(SafeFileHandle handle, int infoClass, out StandardInfo info, uint size);
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
@@ -55,13 +76,52 @@ public static partial class SafeDelete
         return GetFinalPath(handle)?.TrimEnd('\\');
     }
 
+    /// <summary>True when a folder on the way to this one is a link, so the path really leads somewhere else.</summary>
+    public static bool IsRedirected(string path)
+    {
+        using SafeFileHandle handle = Open(path, ReadAttributes);
+        if (handle.IsInvalid || GetFinalPath(handle) is not string final)
+        {
+            return false;
+        }
+
+        return !final.TrimEnd('\\').Equals(Expected(path), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The disk space a file takes: less than its length when Windows stores it compressed or sparse.</summary>
+    public static long SizeOnDisk(FileInfo file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        if ((file.Attributes & (FileAttributes.Compressed | FileAttributes.SparseFile)) == 0)
+        {
+            return file.Length;
+        }
+
+        uint low = GetCompressedFileSize(ToExtendedPath(file.FullName), out uint high);
+        if (low == uint.MaxValue && Marshal.GetLastPInvokeError() != 0)
+        {
+            return file.Length;
+        }
+
+        return Math.Min(file.Length, ((long)high << 32) | low);
+    }
+
     /// <summary>
     /// Deletes a file or empty folder. Returns false, without deleting, if the item is a link,
     /// no longer exists, or resolves outside <paramref name="finalRoot"/>.
     /// </summary>
-    public static bool TryDelete(string path, string finalRoot)
+    public static bool TryDelete(string path, string finalRoot) => TryDelete(path, finalRoot, out _);
+
+    /// <summary>
+    /// Like <see cref="TryDelete(string, string)"/>, and tells how much disk space was freed. A file that a program
+    /// has open is not deleted. A file with a second name keeps its data, so it frees nothing.
+    /// </summary>
+    public static bool TryDelete(string path, string finalRoot, out long freedBytes)
     {
-        using SafeFileHandle handle = Open(path, DeleteAccess | ReadAttributes | WriteAttributes);
+        freedBytes = 0;
+
+        // Shared with nobody, so the open fails while any program uses the file.
+        using SafeFileHandle handle = Open(path, DeleteAccess | ReadAttributes | WriteAttributes, share: 0);
         if (handle.IsInvalid)
         {
             int error = Marshal.GetLastPInvokeError();
@@ -73,22 +133,55 @@ public static partial class SafeDelete
             return false;
         }
 
-        uint flags = DispositionDeleteIgnoringReadOnly;
-        return SetFileInformationByHandle(handle, FileDispositionInfoExClass, in flags, sizeof(uint))
-            ? true
-            : throw Failure(Marshal.GetLastPInvokeError());
-    }
+        long size = GetFileInformationByHandleEx(handle, FileStandardInfoClass, out StandardInfo info, (uint)Marshal.SizeOf<StandardInfo>())
+            && info.Directory == 0 && info.NumberOfLinks <= 1
+                ? Math.Min(info.EndOfFile, info.AllocationSize)
+                : 0;
 
-    private static SafeFileHandle Open(string path, uint access)
-    {
-        string full = Path.GetFullPath(path);
-        if (!full.StartsWith(@"\\", StringComparison.Ordinal))
+        uint flags = DispositionDeleteIgnoringReadOnly;
+        if (!SetFileInformationByHandle(handle, FileDispositionInfoExClass, in flags, sizeof(uint)))
         {
-            full = @"\\?\" + full;
+            throw Failure(Marshal.GetLastPInvokeError());
         }
 
-        return CreateFile(full, access, ShareAll, IntPtr.Zero, OpenExisting, BackupSemantics | OpenReparsePoint, IntPtr.Zero);
+        freedBytes = size;
+        return true;
     }
+
+    private static string ToExtendedPath(string path)
+    {
+        string full = Path.GetFullPath(path);
+        return full.StartsWith(@"\\", StringComparison.Ordinal) ? full : @"\\?\" + full;
+    }
+
+    // What Windows should report for a path without links: long names, and the long form of a network path.
+    private static string Expected(string path)
+    {
+        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        if (full.Contains('~', StringComparison.Ordinal))
+        {
+            full = ToLongPath(full);
+        }
+
+        string expected = full.StartsWith(@"\\?\", StringComparison.Ordinal) ? full
+            : full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + full[2..]
+            : @"\\?\" + full;
+        return expected.TrimEnd('\\');
+    }
+
+    private static unsafe string ToLongPath(string path)
+    {
+        char[] buffer = new char[32768];
+        fixed (char* source = path)
+        fixed (char* target = buffer)
+        {
+            uint length = GetLongPathName(source, target, (uint)buffer.Length);
+            return length == 0 || length >= buffer.Length ? path : new string(target, 0, (int)length);
+        }
+    }
+
+    private static SafeFileHandle Open(string path, uint access, uint share = ShareAll) =>
+        CreateFile(ToExtendedPath(path), access, share, IntPtr.Zero, OpenExisting, BackupSemantics | OpenReparsePoint, IntPtr.Zero);
 
     private static bool IsLink(SafeFileHandle handle) =>
         !GetFileInformationByHandleEx(handle, FileAttributeTagInfoClass, out AttributeTagInfo info, (uint)Marshal.SizeOf<AttributeTagInfo>())

@@ -12,7 +12,7 @@
 
 ## Features
 
-- **Fluent Dark & Light Themes:** Indigo-Purple Windows 11 design with matching native title bars, dual circular RAM/disk telemetry gauges, and a 1-click Light/Dark switch.
+- **Fluent Dark & Light Themes:** Violet Windows 11 design with matching native title bars, dual circular RAM/disk telemetry gauges, and a 1-click Light/Dark switch.
 - **Responsive Async Engine:** Scans, cleanups, graceful app closures, and memory trims run off the UI thread with `Esc` cancel support and automatic telemetry pause (`0%` CPU) when minimized.
 - **Standard & Advanced Modes:**
   - **Standard:** `%TEMP%` (items older than 24 hours, or 1 hour once all apps are closed), `%SystemRoot%\Temp` and `SystemTemp` (items older than 24 hours), browser caches, app and developer caches (Electron and WebView2 apps, NuGet, npm, pip, uv, pnpm, Go), optional working-set trim (off by default), and native DNS cache flush (Administrator mode on newer Windows versions).

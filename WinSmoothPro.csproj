@@ -15,7 +15,7 @@
     <ApplicationIcon>Assets\WinSmoothPro.ico</ApplicationIcon>
     <AssemblyName>WinSmoothPro</AssemblyName>
     <RootNamespace>WinSmoothPro</RootNamespace>
-    <Version>1.4.2</Version>
+    <Version>1.4.3</Version>
     <Product>WinSmooth Pro</Product>
     <Company>Vorkode</Company>
     <Authors>Vorkode</Authors>
@@ -47,7 +47,7 @@
   <ItemGroup>
     <Compile Remove="tests/**/*.cs" />
     <Resource Include="Assets\WinSmoothPro.ico" />
-    <EmbeddedResource Include="Assets\update-public.pem" LogicalName="WinSmoothPro.update-public.pem" />
+    <EmbeddedResource Include="Assets\update-public*.pem" LogicalName="WinSmoothPro.%(Filename).pem" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(UpdateEdition)' != '' And '$(StoreEdition)' != 'true'">
