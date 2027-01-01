@@ -121,7 +121,7 @@ public sealed class EngineTests
     }
 
     [Fact]
-    public async Task StepWithABlockedFolderDoesNotSucceed()
+    public async Task ABlockedFolderMakesAStepPartialOnlyWithoutAdministratorRights()
     {
         var root = Directory.CreateTempSubdirectory();
         try
@@ -132,8 +132,12 @@ public sealed class EngineTests
                 CleanReport report = await CleanupEngine.ExecuteCleanAsync(BrowserOnly(root.FullName), cancellationToken: TestContext.Current.CancellationToken);
 
                 CleanupOperationResult step = Assert.Single(report.Operations);
-                Assert.Equal("Partial", step.Status);
-                Assert.StartsWith("0 deleted; 0 skipped; 1 ", step.Detail, StringComparison.Ordinal);
+                // An Administrator cannot do more about such a folder; anyone else can, by restarting as one.
+                bool isAdministrator = SystemTelemetry.IsAdministrator();
+                Assert.Equal(isAdministrator ? "Succeeded" : "Partial", step.Status);
+                Assert.Equal(
+                    isAdministrator ? "0 deleted; 0 skipped; 1 protected by Windows" : "0 deleted; 0 skipped; 1 need Administrator rights",
+                    step.Detail);
             }
         }
         finally
