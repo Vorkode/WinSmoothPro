@@ -14,6 +14,9 @@ jobs:
     name: Analyze (csharp)
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      # Incremental scans work only without a build, and this app is scanned while it builds.
+      CODEQL_OVERLAY_DATABASE_MODE: none
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
