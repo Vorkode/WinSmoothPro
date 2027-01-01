@@ -1,4 +1,6 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using WinSmoothPro.ViewModels;
@@ -33,4 +35,11 @@ public sealed class WindowService(Window owner) : IWindowService
     public Task<bool> AskFromBackgroundAsync(Func<bool> question) => owner.Dispatcher.InvokeAsync(question).Task;
 
     public void CloseApp() => Application.Current.Shutdown();
+
+    public void ShowLeftovers() => new LeftoversWindow { Owner = owner }.ShowDialog();
+
+    public void Restart()
+    {
+        using var restart = Process.Start(Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 0");
+    }
 }

@@ -31,7 +31,7 @@ public sealed record ScanSummary(string Title, string Description, IReadOnlyList
         string total = SystemTelemetry.FormatBytes(scan.TotalBytes);
         bool isIncomplete = scan.NormalTempBlocked || scan.DetailedSystemBlocked;
         string description = isIncomplete
-            ? "can be freed, or more: some folders could not be read. Nothing has been deleted yet."
+            ? "or more can be freed. Nothing has been deleted yet."
             : "can be freed. Nothing has been deleted yet.";
 
         return new ScanSummary(total, description, rows, $"Scan finished: {total} can be freed.");

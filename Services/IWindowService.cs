@@ -18,4 +18,9 @@ public interface IWindowService
     Task<bool> AskFromBackgroundAsync(Func<bool> question);
 
     void CloseApp();
+
+    void ShowLeftovers();
+
+    /// <summary>Asks Windows to restart, without forcing any app closed.</summary>
+    void Restart();
 }

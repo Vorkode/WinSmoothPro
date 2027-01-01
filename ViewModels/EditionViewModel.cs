@@ -17,6 +17,10 @@ public sealed class EditionViewModel(bool isStoreEdition, bool isAdministrator)
         ? "Crash dumps, error reports and old Windows update logs."
         : "Some of them can only be deleted by an Administrator.";
 
+    public string LeftoversDescription => isAdministrator
+        ? "Folders that no installed app seems to own."
+        : "Needs Administrator.";
+
     public string MemoryCleanerDescription => isStoreEdition
         ? "Trims the memory used by running apps. The Store edition cannot clear the standby list."
         : "Trims the memory used by running apps. As Administrator it also clears the standby list.";

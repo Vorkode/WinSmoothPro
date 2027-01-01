@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.4.4] - 2027-01-02
+
+### Added
+- List of folders left behind by removed apps. Chosen folders go to the Recycle Bin.
+- Notice when a removed app left folders behind.
+- Windows Update Cleanup and removal of previous Windows installations, through Windows' own tools.
+- Clean and restart.
+
+### Changed
+- The review lists the page file reset and says that its size stays about the same.
+- The review sets apart what is deleted for good.
+- Advanced options are in groups, and the smaller buttons sit side by side.
+- Scroll bars are easier to see, and switches follow the Windows animation setting.
+
 ## [1.4.3] - 2027-01-02
 
 ### Added
@@ -55,7 +69,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [1.4.0] - 2026-12-25
 
 ### Added
-- New "App & developer caches" option, on by default: cleans the rebuildable caches of Electron and WebView2 apps (such as Claude, Discord and Teams), NuGet, npm, pip, uv, pnpm and Go.
+- New "App & developer caches" option, on by default: cleans the rebuildable caches of Electron and WebView2 apps (such as Discord and Teams), NuGet, npm, pip, uv, pnpm and Go.
 - Browser cleaning now also covers component, shader and shared-dictionary caches, Opera's second data folder, and Firefox startup and thumbnail caches.
 - Shader cleaning now also covers AMD, Intel and more NVIDIA folders.
 - Detailed system cleanup now covers error reports and crash dumps for the whole PC: `ProgramData` WER reports, `Minidump`, `LiveKernelReports` and `MEMORY.DMP`. Administrator mode is needed to clean all of them.

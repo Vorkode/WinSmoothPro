@@ -44,7 +44,11 @@ public partial class MainWindow : Window
         _viewModel.Operation.PropertyChanged += OnOperationChanged;
         SizeChanged += (_, e) => _viewModel.Layout.Update(e.NewSize.Width / scale, e.NewSize.Height / scale);
         SourceInitialized += (_, _) => WindowHelper.ApplyWindowTheme(this);
-        ContentRendered += async (_, _) => await _viewModel.Update.CheckOnStartupAsync();
+        ContentRendered += async (_, _) =>
+        {
+            await _viewModel.CheckRemovedAppsAsync();
+            await _viewModel.Update.CheckOnStartupAsync();
+        };
     }
 
     /// <summary>Shown beside an option that only an Administrator can use.</summary>

@@ -9,6 +9,7 @@ WinSmoothPro/
 ├── App.xaml / App.xaml.cs          # WPF application entry point & global exception guard
 ├── MainWindow.xaml / .xaml.cs      # Fluent dark & light violet UI, radial telemetry gauges, Standard/Advanced modes
 ├── RunLogWindow.xaml / .xaml.cs    # Themed Run Log & Developer Diagnostics viewer
+├── LeftoversWindow.xaml / .xaml.cs # Folders left behind by removed apps
 ├── ThemedDialog.xaml / .xaml.cs    # Themed confirmation, info, and warning pop-up dialogs
 ├── app.manifest                    # asInvoker execution level + Windows 10/11 + PerMonitorV2 DPI
 ├── WinSmoothPro.csproj             # .NET 10 WPF project configuration (Desktop & StoreEdition builds)
@@ -28,7 +29,9 @@ WinSmoothPro/
 │   ├── CleanupEngine.cs            # Safe disk scanner, browser cache detector, & native DNS/cleanup executor
 │   ├── DeliveryOptimizationCache.cs # Clears the Delivery Optimization cache through Windows
 │   ├── DiagnosticLog.cs            # Redacted structured developer diagnostics ([GeneratedRegex])
+│   ├── InstalledApps.cs            # Installed programs and Store packages, read from the registry
 │   ├── IWindowService.cs           # What the view models need from the window, replaceable in tests
+│   ├── Leftovers.cs                # Finds folders that no installed app owns; never lists keys, drivers or Windows
 │   ├── DllSearchPath.cs            # Loads Windows DLLs from System32 only
 │   ├── NativeMemoryEngine.cs       # Working-set trimming + desktop kernel Standby Memory List purge
 │   ├── PageFileReset.cs            # Wipes the page file at the next restart, once (desktop only)
@@ -43,6 +46,7 @@ WinSmoothPro/
 │   ├── UpdateManifest.cs           # Checks the signature and contents of update.json
 │   ├── UpdatePreference.cs         # Stores whether to check for updates at startup
 │   ├── UpdateService.cs            # Downloads, verifies and installs an update
+│   ├── WindowsUpdateLeftovers.cs   # Old update logs, replaced update files and Windows.old (desktop only)
 │   ├── WindowService.cs            # Shows the themed dialogs for the view models
 │   └── WindowHelper.cs             # Shared Windows 10/11 DWM title bar, border & corner helper ([LibraryImport])
 ├── ViewModels/                     # MVVM state and commands (CommunityToolkit.Mvvm), result texts and warnings

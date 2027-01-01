@@ -26,7 +26,9 @@ public enum CleanupSwitches
     DnsFlush = 1 << 10,
     RecycleBin = 1 << 11,
     PageFile = 1 << 12,
-    All = (1 << 13) - 1,
+    UpdateLeftovers = 1 << 13,
+    OldWindows = 1 << 14,
+    All = (1 << 15) - 1,
 }
 
 /// <summary>What the copy started as Administrator takes over: who started it, the mode and the switches.</summary>

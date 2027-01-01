@@ -63,6 +63,12 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
     /// <summary>Only as Administrator, and never switched on by Select all.</summary>
     public bool PageFile { get; set => SetProperty(ref field, value && IsProtectedCachesAllowed); }
 
+    /// <summary>Only as Administrator, and never switched on by Select all.</summary>
+    public bool UpdateLeftovers { get; set => SetProperty(ref field, value && IsProtectedCachesAllowed); }
+
+    /// <summary>Removes the way back to the previous Windows version, so it is never switched on by Select all.</summary>
+    public bool OldWindows { get; set => SetProperty(ref field, value && IsProtectedCachesAllowed); }
+
     /// <summary>False when the app runs as another account, because these items would then clean that account.</summary>
     [ObservableProperty]
     public partial bool IsUserItemsAllowed { get; set; } = true;
@@ -80,7 +86,9 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         (ShaderThumb ? CleanupSwitches.ShaderThumb : 0) |
         (DnsFlush ? CleanupSwitches.DnsFlush : 0) |
         (RecycleBin ? CleanupSwitches.RecycleBin : 0) |
-        (PageFile ? CleanupSwitches.PageFile : 0);
+        (PageFile ? CleanupSwitches.PageFile : 0) |
+        (UpdateLeftovers ? CleanupSwitches.UpdateLeftovers : 0) |
+        (OldWindows ? CleanupSwitches.OldWindows : 0);
 
     /// <summary>Sets the mode and every switch. Options that are not allowed stay off.</summary>
     public void Restore(bool isAdvancedMode, CleanupSwitches on)
@@ -99,6 +107,8 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         DnsFlush = on.HasFlag(CleanupSwitches.DnsFlush);
         RecycleBin = on.HasFlag(CleanupSwitches.RecycleBin);
         PageFile = on.HasFlag(CleanupSwitches.PageFile);
+        UpdateLeftovers = on.HasFlag(CleanupSwitches.UpdateLeftovers);
+        OldWindows = on.HasFlag(CleanupSwitches.OldWindows);
     }
 
     /// <summary>True when a switched-on item is only complete with Administrator rights.</summary>
@@ -106,7 +116,7 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
 
     public int SelectedCount => new[] { KillApps, NormalTemp, Browsers, AppCaches }
         .Concat(IsAdvancedMode
-            ? new[] { DetailedSystem, ProtectedCaches, StandbyMemory, ShaderThumb, DnsFlush, RecycleBin, PageFile }
+            ? new[] { DetailedSystem, ProtectedCaches, StandbyMemory, ShaderThumb, DnsFlush, RecycleBin, PageFile, UpdateLeftovers, OldWindows }
             : new[] { QuickDns, QuickRam })
         .Count(selected => selected);
 
@@ -138,6 +148,8 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         DnsFlush = false;
         RecycleBin = false;
         PageFile = false;
+        UpdateLeftovers = false;
+        OldWindows = false;
     }
 
     public void ResetDefaults()
@@ -153,6 +165,8 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         DnsFlush = true;
         RecycleBin = false;
         PageFile = false;
+        UpdateLeftovers = false;
+        OldWindows = false;
     }
 
     public CleanupOptions BuildOptions(List<BrowserProfileInfo> browsers) => new(
@@ -169,6 +183,8 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         CleanProtectedCaches: IsAdvancedMode && ProtectedCaches,
         CleanAppCaches: AppCaches,
         ResetPageFile: IsAdvancedMode && PageFile,
+        CleanUpdateLeftovers: IsAdvancedMode && UpdateLeftovers,
+        RemoveOldWindows: IsAdvancedMode && OldWindows,
         SkipUserFolders: !IsUserItemsAllowed);
 
     partial void OnIsProtectedCachesAllowedChanged(bool value)
@@ -176,6 +192,9 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         if (!value)
         {
             ProtectedCaches = false;
+            PageFile = false;
+            UpdateLeftovers = false;
+            OldWindows = false;
         }
     }
 

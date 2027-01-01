@@ -100,6 +100,25 @@ public sealed class CleanupTests
     }
 
     [Fact]
+    public void CleanDialogSetsApartWhatCannotComeBack()
+    {
+        var options = NothingSelected with { KillBackgroundApps = true, CleanNormalTemp = true, CleanBrowsers = true, EmptyRecycleBin = true, RemoveOldWindows = true };
+
+        IReadOnlyList<DialogItem> items = Dialogs.Clean(options, new ScanSizes()).Items!;
+
+        Assert.Equal(["", "Deleted for good", "", "Also cleaned", ""], items.Select(item => item.Heading));
+        Assert.Equal(["Recycle Bin", "Previous Windows installation(s)"], items.Where(item => item.IsWarning).Select(item => item.Title));
+    }
+
+    [Fact]
+    public void CleanDialogHasNoGroupsWhenNothingIsLostForGood()
+    {
+        var options = NothingSelected with { KillBackgroundApps = true, CleanNormalTemp = true };
+
+        Assert.All(Dialogs.Clean(options, new ScanSizes()).Items!, item => Assert.True(item.Heading.Length == 0 && !item.IsWarning));
+    }
+
+    [Fact]
     public void ForceCloseDialogDefaultsToStopping()
     {
         DialogSpec dialog = Dialogs.AppsStillOpen(["Editor"]);
@@ -117,11 +136,11 @@ public sealed class CleanupTests
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts), file);
         Assert.SkipUnless(File.Exists(path), $"{file} is not installed.");
         var font = new System.Windows.Media.GlyphTypeface(new Uri(path));
-        var options = new CleanupOptions(true, true, true, true, true, true, true, true, false, [], true, true);
+        var options = new CleanupOptions(true, true, true, true, true, true, true, true, false, [], true, true, true, true, true);
 
         DialogSpec clean = Dialogs.Clean(options, new ScanSizes());
 
-        Assert.Equal(10, clean.Items!.Count);
+        Assert.Equal(13, clean.Items!.Count);
         Assert.All(clean.Items, item => Assert.True(font.CharacterToGlyphMap.ContainsKey(item.Icon[0]), item.Title));
     }
 
@@ -164,7 +183,7 @@ public sealed class CleanupTests
     [InlineData("--restart S-1-x advanced 1")]
     [InlineData("--restart S-1-5-18 expert 1")]
     [InlineData("--restart S-1-5-18 advanced -1")]
-    [InlineData("--restart S-1-5-18 advanced 8192")]
+    [InlineData("--restart S-1-5-18 advanced 32768")]
     [InlineData("--restart S-1-5-18 advanced KillApps")]
     [InlineData("--restart S-1-5-18 advanced 1 extra")]
     public void RestartArgumentsThatTheAppDidNotWriteAreIgnored(string line) =>
@@ -178,7 +197,7 @@ public sealed class CleanupTests
         selection.Restore(true, CleanupSwitches.All);
 
         Assert.True(selection.IsAdvancedMode);
-        Assert.Equal(CleanupSwitches.All & ~(CleanupSwitches.ProtectedCaches | CleanupSwitches.PageFile), selection.SwitchesOn);
+        Assert.Equal(CleanupSwitches.All & ~(CleanupSwitches.ProtectedCaches | CleanupSwitches.PageFile | CleanupSwitches.UpdateLeftovers | CleanupSwitches.OldWindows), selection.SwitchesOn);
     }
 
     [Fact]
@@ -414,7 +433,7 @@ public sealed class CleanupTests
     }
 
     [Theory]
-    [InlineData("claude", @"C:\Program Files\WindowsApps\Claude_1\app\claude.exe", false, true)]
+    [InlineData("Spotify", @"C:\Program Files\WindowsApps\Spotify_1\Spotify.exe", false, true)]
     [InlineData("WindowsTerminal", @"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1\WindowsTerminal.exe", true, true)]
     [InlineData("WINWORD", @"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE", true, true)]
     [InlineData("notepad", @"C:\Windows\System32\notepad.exe", true, true)]
@@ -713,6 +732,10 @@ public sealed class CleanupTests
         public Task<bool> AskFromBackgroundAsync(Func<bool> question) => Task.FromResult(question());
 
         public void CloseApp() => throw new InvalidOperationException("Tests must not close the app.");
+
+        public void ShowLeftovers() => Shown++;
+
+        public void Restart() => throw new InvalidOperationException("Tests must not restart the PC.");
     }
 
     [Fact]

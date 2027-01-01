@@ -70,7 +70,7 @@
     <!-- Switches, scroll bars and tooltips -->
     <SolidColorBrush x:Key="SwitchOffBrush" Color="#1B1533"/>
     <SolidColorBrush x:Key="SwitchOffBorderBrush" Color="#B6ADD2"/>
-    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#5C4E87"/>
+    <SolidColorBrush x:Key="ScrollThumbBrush" Color="#8575BA"/>
     <SolidColorBrush x:Key="ScrollThumbActiveBrush" Color="#BBA3FF"/>
     <SolidColorBrush x:Key="TooltipBrush" Color="#271F48"/>
     <SolidColorBrush x:Key="TooltipBorderBrush" Color="#5B4E8A"/>

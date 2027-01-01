@@ -25,6 +25,11 @@
         <Setter Property="TextWrapping" Value="Wrap"/>
     </Style>
 
+    <Style x:Key="GroupText" TargetType="TextBlock" BasedOn="{StaticResource TitleText}">
+        <Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/>
+        <Setter Property="AutomationProperties.HeadingLevel" Value="Level2"/>
+    </Style>
+
     <Style x:Key="BodyText" TargetType="TextBlock">
         <Setter Property="FontSize" Value="14"/>
         <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
@@ -226,34 +231,12 @@
                             <ContentControl Grid.Column="3" Content="{TemplateBinding Amount}" ContentTemplate="{StaticResource AmountTemplate}" Focusable="False" VerticalAlignment="Center"/>
                             <Border x:Name="Track" Grid.Column="4" Width="40" Height="20" CornerRadius="10" Margin="16,0,0,0" VerticalAlignment="Center"
                                     Background="{DynamicResource SwitchOffBrush}" BorderBrush="{DynamicResource SwitchOffBorderBrush}" BorderThickness="1">
-                                <Ellipse x:Name="Knob" Width="12" Height="12" Margin="3,0,0,0" HorizontalAlignment="Left" Fill="{DynamicResource SwitchOffBorderBrush}">
-                                    <Ellipse.RenderTransform>
-                                        <TranslateTransform x:Name="KnobPosition"/>
-                                    </Ellipse.RenderTransform>
-                                </Ellipse>
+                                <Ellipse x:Name="Knob" Width="12" Height="12" Margin="3,0,0,0" HorizontalAlignment="Left" Fill="{DynamicResource SwitchOffBorderBrush}"/>
                             </Border>
                         </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Trigger.EnterActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="KnobPosition" Storyboard.TargetProperty="X" To="20" Duration="0:0:0.15">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut"/>
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="KnobPosition" Storyboard.TargetProperty="X" To="0" Duration="0:0:0.15"/>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.ExitActions>
                             <Setter TargetName="Track" Property="Background" Value="{DynamicResource AccentBrush}"/>
                             <Setter TargetName="Track" Property="BorderBrush" Value="Transparent"/>
                             <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource OnAccentBrush}"/>

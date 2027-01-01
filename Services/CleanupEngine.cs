@@ -34,9 +34,15 @@ public sealed record CleanupOptions(
     bool CleanProtectedCaches = false,
     bool CleanAppCaches = false,
     bool ResetPageFile = false,
+    bool CleanUpdateLeftovers = false,
+    bool RemoveOldWindows = false,
     // Set when the app runs under another account than the person's own, for example elevated with a different
     // administrator. That account's folders and Recycle Bin are then left out.
-    bool SkipUserFolders = false);
+    bool SkipUserFolders = false)
+{
+    /// <summary>True when something selected must not run while Windows installs an update.</summary>
+    public bool TouchesWindowsUpdate => CleanProtectedCaches || CleanUpdateLeftovers || RemoveOldWindows;
+}
 
 public sealed record ScanReport(
     long NormalTempBytes,
@@ -900,11 +906,11 @@ public static partial class CleanupEngine
             }
 
             // Asked again here, because an update can start while the question is open or while apps close.
-            if (opts.CleanProtectedCaches && !AppRuntime.IsStoreEdition && SystemTelemetry.IsAdministrator() &&
+            if (opts.TouchesWindowsUpdate && !AppRuntime.IsStoreEdition && SystemTelemetry.IsAdministrator() &&
                 await CheckWindowsUpdateAsync(cancellationToken).ConfigureAwait(false))
             {
-                opts = opts with { CleanProtectedCaches = false };
-                operations.Add(new CleanupOperationResult("Windows Update Cache", "Skipped", "Windows is installing updates", TimeSpan.Zero));
+                opts = opts with { CleanProtectedCaches = false, CleanUpdateLeftovers = false, RemoveOldWindows = false };
+                operations.Add(new CleanupOperationResult("Windows Update files", "Skipped", "Windows is installing updates", TimeSpan.Zero));
             }
 
             await Task.Run(() =>
@@ -982,12 +988,47 @@ public static partial class CleanupEngine
                     CleanGroup("Detailed System Cache", 72, "Cleaning error reports and crash dumps...", ToTargets(GetSystemCacheFolders(opts)));
                 }
 
+#if !STORE_EDITION
+                if (opts.CleanUpdateLeftovers && SystemTelemetry.IsAdministrator())
+                {
+                    DateTime cutoff = DateTime.UtcNow.AddDays(-1);
+                    CleanGroup("Windows update logs", 76, "Cleaning old Windows update logs...",
+                        WindowsUpdateLeftovers.LogFolders.Select(folder => new CleanTarget(folder, cutoff)));
+                }
+
+#endif
                 if (opts.CleanShaderAndThumbnails && !opts.SkipUserFolders)
                 {
                     CleanGroup("Shader Cache", 80, "Cleaning graphics shader caches...", ToTargets(GetShaderAndThumbFolders()));
                 }
             }, cancellationToken).ConfigureAwait(false);
 
+#if !STORE_EDITION
+            async Task RunWindowsToolAsync(string name, string message, Func<Task<(string status, string detail, long freed)>> tool)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var toolTimer = Stopwatch.StartNew();
+                progress?.Report((82, message));
+                var (status, detail, freed) = SystemTelemetry.IsAdministrator()
+                    ? await tool().ConfigureAwait(false)
+                    : ("Skipped", "Needs Administrator", 0);
+                totalFreed += freed;
+                operations.Add(new CleanupOperationResult(name, status, detail, toolTimer.Elapsed));
+            }
+
+            if (opts.CleanUpdateLeftovers)
+            {
+                await RunWindowsToolAsync("Windows Update Cleanup", "Windows is removing replaced update files. This can take several minutes...",
+                    WindowsUpdateLeftovers.RemoveReplacedFilesAsync).ConfigureAwait(false);
+            }
+
+            if (opts.RemoveOldWindows)
+            {
+                await RunWindowsToolAsync("Previous Windows installation(s)", "Windows is removing the previous Windows version...",
+                    WindowsUpdateLeftovers.RemoveOldWindowsAsync).ConfigureAwait(false);
+            }
+
+#endif
             if (DeliveryOptimizationCache.IsSelected(opts))
             {
                 cancellationToken.ThrowIfCancellationRequested();

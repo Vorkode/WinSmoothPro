@@ -22,6 +22,9 @@ public sealed partial class MainViewModel : ObservableObject
         _window = window;
         _browsers = CleanupEngine.DetectInstalledBrowsers();
         Update = new UpdateViewModel(window, Operation, Log);
+#if !STORE_EDITION
+        HasOldWindows = WindowsUpdateLeftovers.HasOldWindows;
+#endif
         Selection.IsProtectedCachesAllowed = Edition.IsProtectedCachesAllowed;
         Selection.PropertyChanged += (_, _) =>
         {
@@ -72,9 +75,15 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>True when something that is switched on needs Administrator and the app can still get it.</summary>
     public bool ShowElevateNotice => Edition.CanElevate && Selection.HasAdministratorItems;
 
+    /// <summary>The option for the previous Windows version shows only when there is one.</summary>
+    public bool HasOldWindows { get; }
+
     private bool IsFree => Operation.IsFree;
 
     private bool CanRun => IsFree && Selection.SelectedCount > 0;
+
+    // Under another account the list would show that account's folders.
+    private bool CanShowLeftovers => IsFree && Edition.IsProtectedCachesAllowed && Selection.IsUserItemsAllowed;
 
     private bool CanCancel => Operation.CanCancel;
 
@@ -137,20 +146,74 @@ public sealed partial class MainViewModel : ObservableObject
             [new ResultRow("Press Scan to measure again.")]));
 
     [RelayCommand(CanExecute = nameof(CanRun))]
-    private async Task CleanAsync()
+    private async Task CleanAsync() => await ReviewAndCleanAsync();
+
+    [RelayCommand(CanExecute = nameof(CanRun))]
+    private async Task CleanAndRestartAsync()
+    {
+        if (await ReviewAndCleanAsync() && Ask(Dialogs.RestartNow()))
+        {
+            _window.Restart();
+        }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanShowLeftovers))]
+    private void ShowLeftovers() => _window.ShowLeftovers();
+
+    /// <summary>
+    /// Remembers which apps are installed, so that the next start can say what a removed app left behind.
+    /// </summary>
+    public async Task CheckRemovedAppsAsync()
+    {
+        if (!Edition.IsDesktopEdition || !Selection.IsUserItemsAllowed)
+        {
+            return;
+        }
+
+        var (names, folders) = await Task.Run(() =>
+        {
+            LeftoverRoots roots = LeftoverRoots.ForThisUser();
+            AppInventory apps = AppInventory.Read();
+            List<RememberedApp> before = Leftovers.Load(Leftovers.MemoryFile);
+            List<RememberedApp> removed = [.. Leftovers.Removed(before, apps).Where(app => app.Folders.Any(System.IO.Directory.Exists))];
+            Leftovers.Save(Leftovers.MemoryFile, Leftovers.Remember(roots, apps, before));
+            return (removed.Select(app => app.Name).ToList(), removed.Sum(app => app.Folders.Count(System.IO.Directory.Exists)));
+        });
+
+        if (folders > 0 && IsFree && _lastScan is null)
+        {
+            ShowRemovedApps(names, folders);
+        }
+    }
+
+    public void ShowRemovedApps(IReadOnlyList<string> names, int folders)
+    {
+        ArgumentNullException.ThrowIfNull(names);
+        string title = names.Count == 1 ? $"{names[0]} was removed" : $"{names.Count} apps were removed";
+        string left = folders == 1 ? "1 folder is left behind." : $"{folders} folders are left behind.";
+        Preview.Show(
+            title,
+            $"{left} Open Advanced{(Edition.CanElevate ? " as Administrator" : "")} and choose Leftovers from removed apps.",
+            PreviewViewModel.FirstSteps);
+        Log.Add($"{title}: {left}");
+    }
+
+    // True when the cleanup ran to the end.
+    private async Task<bool> ReviewAndCleanAsync()
     {
         CleanupOptions options = Selection.BuildOptions(_browsers);
-        if (options.CleanProtectedCaches && await IsWindowsUpdatingAsync())
+        if (options.TouchesWindowsUpdate && await IsWindowsUpdatingAsync())
         {
             Ask(Dialogs.WindowsIsUpdating());
-            return;
+            return false;
         }
 
         if (!Ask(Dialogs.Clean(options, Sizes)))
         {
-            return;
+            return false;
         }
 
+        bool finished = false;
         long estimate = _lastScan?.TotalBytes ?? 0;
         await RunAsync(
             "Cleanup",
@@ -164,8 +227,10 @@ public sealed partial class MainViewModel : ObservableObject
                 CleanReport report = await CleanupEngine.ExecuteCleanAsync(
                     options, ShowProgress(), estimate, ConfirmForceCloseAsync, token);
                 ShowCleanResult(report, isCancelled: false);
+                finished = true;
             },
             whenCancelled: ShowCancelledCleanup);
+        return finished;
     }
 
     // Buttons stay off while Windows answers, so nothing else can start.
@@ -364,6 +429,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         ScanCommand.NotifyCanExecuteChanged();
         CleanCommand.NotifyCanExecuteChanged();
+        CleanAndRestartCommand.NotifyCanExecuteChanged();
+        ShowLeftoversCommand.NotifyCanExecuteChanged();
         QuickMemoryCommand.NotifyCanExecuteChanged();
         CancelCommand.NotifyCanExecuteChanged();
         ShowAdvancedCommand.NotifyCanExecuteChanged();
