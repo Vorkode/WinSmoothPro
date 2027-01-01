@@ -1,6 +1,6 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Windows high contrast: only the system colours. All three palettes have the same keys. -->
+    <!-- Windows high contrast: only the system colors. All three palettes have the same keys. -->
 
     <!-- Window -->
     <SolidColorBrush x:Key="WindowBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}"/>

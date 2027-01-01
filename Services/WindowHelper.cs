@@ -19,7 +19,7 @@ internal static partial class WindowHelper
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-    /// <summary>Gives the title bar and border the colours of the current theme.</summary>
+    /// <summary>Gives the title bar and border the colors of the current theme.</summary>
     public static void ApplyWindowTheme(Window window)
     {
         IntPtr hwnd = new WindowInteropHelper(window).Handle;
@@ -36,7 +36,7 @@ internal static partial class WindowHelper
         SetDwmAttribute(hwnd, DwmwaTextColor, ColorRef(window, "TextPrimaryBrush"));
     }
 
-    // Windows wants 0x00BBGGRR. In high contrast Windows picks the colours itself.
+    // Windows wants 0x00BBGGRR. In high contrast Windows picks the colors itself.
     private static int ColorRef(Window window, string brushKey)
     {
         if (SystemParameters.HighContrast || window.TryFindResource(brushKey) is not SolidColorBrush { Color: Color color })

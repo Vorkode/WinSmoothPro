@@ -10,7 +10,7 @@ public sealed record ItemSize(string Text, bool NeedsAdministrator = false)
     public static ItemSize None { get; } = new(string.Empty);
 }
 
-/// <summary>What the last scan found, for each option and for the coloured bar.</summary>
+/// <summary>What the last scan found, for each option and for the colored bar.</summary>
 public sealed partial class ScanSizes : ObservableObject
 {
     [ObservableProperty]

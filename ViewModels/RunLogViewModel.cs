@@ -5,17 +5,17 @@ using WinSmoothPro.Services;
 
 namespace WinSmoothPro.ViewModels;
 
-/// <summary>The run log and the developer diagnostics. Both stay in memory and hide the Windows account name.</summary>
+/// <summary>The activity log and the technical details. Both stay in memory and hide the Windows account name.</summary>
 public sealed partial class RunLogViewModel : ObservableObject
 {
     private readonly BoundedLogBuffer _log = new(500);
     private readonly BoundedLogBuffer _diagnostics = new(500);
 
-    public string Text => _log.Count == 0 ? "No run activity recorded yet." : _log.ToString();
+    public string Text => _log.Count == 0 ? "No activity yet." : _log.ToString();
 
-    public string Diagnostics => _diagnostics.Count == 0 ? "No developer diagnostics recorded yet." : _diagnostics.ToString();
+    public string Diagnostics => _diagnostics.Count == 0 ? "No technical details yet." : _diagnostics.ToString();
 
-    public string ExportText => $"RUN LOG\n{Text}\nDEVELOPER DIAGNOSTICS\n{Diagnostics}";
+    public string ExportText => $"ACTIVITY\n{Text}\nTECHNICAL DETAILS\n{Diagnostics}";
 
     /// <param name="message">The line to add.</param>
     /// <param name="time">When it happened, if that was earlier than now.</param>

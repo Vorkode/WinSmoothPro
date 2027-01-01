@@ -889,7 +889,7 @@ public sealed class CleanupTests
         Assert.DoesNotContain("Secret", log.ExportText, StringComparison.Ordinal);
 
         log.ClearCommand.Execute(null);
-        Assert.Contains("No run activity recorded yet.", log.ExportText, StringComparison.Ordinal);
+        Assert.Contains("No activity yet.", log.ExportText, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -99,7 +99,7 @@ jobs:
           "use_artifact_signing=$($useArtifactSigning.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           "use_pfx_signing=$($usePfxSigning.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           if (-not $useArtifactSigning -and -not $usePfxSigning) {
-            Write-Host "::warning::No Windows code-signing certificate is configured. The EXE and MSIX files will not be Authenticode signed."
+            Write-Host "::warning::No Windows code-signing certificate is configured. The EXE files will not be Authenticode signed."
           }
           Write-Host "Building WinSmooth Pro $tag (Version: $cleanVersion | MSIX: $msixVersion)"
 
@@ -200,7 +200,7 @@ jobs:
             Write-Host ("{0}: {1:N2} MB" -f $_.Name, ($_.Length / 1MB))
           }
 
-      # Option 1: Microsoft Artifact Signing / Trusted Signing (OIDC)
+      # Used when the Artifact Signing secrets and variables are set.
       - name: Azure Login (OIDC for Microsoft Artifact Signing)
         if: steps.meta.outputs.use_artifact_signing == 'true'
         uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
@@ -209,7 +209,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Code Sign EXEs & MSIX with Microsoft Artifact Signing
+      - name: Code Sign EXEs with Microsoft Artifact Signing
         if: steps.meta.outputs.use_artifact_signing == 'true'
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
@@ -217,12 +217,13 @@ jobs:
           signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ vars.SIGNING_CERT_PROFILE }}
           files-folder: ${{ github.workspace }}/release-assets
-          files-folder-filter: exe,msix
+          # The Store signs the MSIX. Its publisher name would not match this certificate.
+          files-folder-filter: exe
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
-      # Option 2: Traditional PFX Certificate via GitHub Secrets (Fallback)
+      # Used only when Artifact Signing is not set up.
       - name: Code Sign EXEs with PFX Certificate
         if: steps.meta.outputs.use_pfx_signing == 'true'
         shell: pwsh
@@ -238,7 +239,7 @@ jobs:
               Write-Error "Windows SDK signtool.exe not found on runner."
               exit 1
             }
-            Get-ChildItem "./release-assets/*" -Include *.exe,*.msix | ForEach-Object {
+            Get-ChildItem "./release-assets/*" -Include *.exe | ForEach-Object {
               & $signtool.FullName sign /fd SHA256 /f $certPath /p $env:CERT_PASSWORD /tr http://timestamp.digicert.com /td SHA256 $_.FullName
               if ($LASTEXITCODE -ne 0) {
                 Write-Error "signtool.exe failed for $($_.Name) with exit code $LASTEXITCODE"
@@ -374,7 +375,11 @@ jobs:
           RELEASE_TAG: ${{ steps.meta.outputs.tag }}
           APP_VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          $dateUtc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd")
+          # The date written in the changelog, not the UTC day of the build.
+          $heading = "^## \[$([regex]::Escape($env:APP_VERSION))\] - (\d{4}-\d{2}-\d{2})$"
+          $entry = Select-String -LiteralPath CHANGELOG.md -Pattern $heading
+          if (-not $entry) { throw "CHANGELOG.md has no date for $($env:APP_VERSION)." }
+          $releaseDate = $entry.Matches[0].Groups[1].Value
           $rows = Get-ChildItem "./release-assets/*" -Include *.exe,*.msix,*.txt,*.json | Sort-Object Name | ForEach-Object {
             $sizeMb = "{0:N2} MB" -f ($_.Length / 1MB)
             "| ``$($_.Name)`` | $sizeMb |"
@@ -382,9 +387,9 @@ jobs:
           $sums = Get-Content "./release-assets/SHA256SUMS.txt" -Raw
           $longNames = if ($env:RELEASE_TAG -like 'v1.4.*') { "- The two EXE files with long names are the same files, kept only so that v1.3.x can update itself.`n" } else { "" }
           $body = @(
-            "## WinSmooth Pro $($env:RELEASE_TAG) ($dateUtc)",
+            "## WinSmooth Pro $($env:RELEASE_TAG) ($releaseDate)",
             "",
-            "Automatically built and verified by GitHub Actions (`.NET 10 LTS`, `win-x64`, `GPL-3.0-only`).",
+            "Built and tested by GitHub Actions with .NET 10, for 64-bit Windows 10 and 11.",
             "",
             "### Which file do I need?",
             "- **WinSmooth-Portable.exe** runs on its own. Choose this one if you are not sure.",

@@ -1,26 +1,26 @@
 name: Bug Report
-description: Report a bug or unexpected behavior in WinSmooth Pro
+description: Something does not work as it should
 title: "[Bug]: "
 labels: ["bug", "triage"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report an issue! Please fill in the details below so we can reproduce and fix it quickly.
+        The more exact the steps are, the sooner the problem can be found.
 
   - type: input
     id: version
     attributes:
-      label: WinSmooth Pro Version
-      description: Which release tag or build are you running?
-      placeholder: "v1.4.2"
+      label: App version
+      description: Shown under the name at the top of the window.
+      placeholder: "v1.4.4"
     validations:
       required: true
 
   - type: dropdown
     id: os
     attributes:
-      label: Windows Version
+      label: Windows version
       options:
         - Windows 11 (24H2 or newer)
         - Windows 11 (23H2 / 22H2)
@@ -32,11 +32,11 @@ body:
   - type: dropdown
     id: privilege
     attributes:
-      label: Execution Mode
+      label: Edition
       options:
-        - Microsoft Store Edition
-        - Standard User
-        - Administrator Mode (Elevated)
+        - Portable or Lite
+        - Portable or Lite, as Administrator
+        - Microsoft Store
     validations:
       required: true
 
@@ -44,25 +44,25 @@ body:
     id: description
     attributes:
       label: What happened?
-      description: Describe the bug clearly, including what you expected to happen.
+      description: And what did you expect instead?
     validations:
       required: true
 
   - type: textarea
     id: steps
     attributes:
-      label: Steps to Reproduce
+      label: Steps
       placeholder: |
         1. Open WinSmooth Pro
-        2. Switch to Standard / Advanced mode
-        3. Click Scan / Clean...
+        2. Choose Advanced
+        3. Press Scan, then Review and clean
     validations:
       required: true
 
   - type: checkboxes
     id: checks
     attributes:
-      label: Pre-submission Checklist
+      label: Before you send it
       options:
-        - label: I searched existing issues to make sure this isn't a duplicate.
+        - label: I looked for an existing issue about this.
           required: true

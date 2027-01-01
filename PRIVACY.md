@@ -1,13 +1,27 @@
-# Privacy Policy — WinSmooth Pro
+# Privacy Policy for WinSmooth Pro
 
-**Effective date:** December 25, 2026
+**Effective date:** January 2, 2027
 
-WinSmooth Pro is a local Windows desktop utility. Your privacy is respected by design:
+WinSmooth Pro runs on your PC and does not collect, send, sell or share any information about you or your PC. It has no analytics and no telemetry.
 
-- **No personal data collection:** WinSmooth Pro does not collect, transmit, sell, or share personal information, analytics, or telemetry.
-- **No network tracking:** The application runs locally on your PC and does not upload usage statistics or any data about you or your PC.
-- **Optional update check (Lite and Portable only):** If you allow it, the app downloads the latest release list from GitHub when it starts, and downloads a new version only after you approve it. GitHub sees your IP address, as with any download. You can turn this off with the **Updates** button. The Microsoft Store edition never does this.
-- **Local settings & logs only:** Your Light/Dark theme preference is stored locally in `%LOCALAPPDATA%\WinSmoothPro\theme.txt`, and your update-check choice in `updates.txt` in the same folder. The Lite and Portable editions also keep a list of installed apps and their data folders in `apps.json` there, to find what a removed app leaves behind. It never leaves your PC. Activity and redacted developer diagnostic logs are kept in memory during your session and are only written to disk if you explicitly choose **Save as file** in the Run Log window, to the file location you select. The log names the apps that were closed, so check it before you share it.
-- **User-initiated cleanup only:** Every scan, temporary file cleanup, browser cache cleanup, background app shutdown, or memory trim runs only when you start it.
+## Update check
 
-For security or privacy questions, see [SECURITY.md](SECURITY.md) or open an issue at https://github.com/Vorkode/WinSmoothPro/issues.
+Only the Lite and Portable editions have one. If you allow it, the app asks GitHub for the latest release when it starts. It also asks when you press **Updates**, where you can turn the check at startup off. A new version is downloaded only after you approve it. GitHub sees your IP address, as with any download. The Microsoft Store edition never does this.
+
+## What is stored on your PC
+
+These files are in `%LOCALAPPDATA%\WinSmoothPro` and never leave your PC:
+
+- `theme.txt`: the light or dark theme you chose
+- `updates.txt`: whether to check for updates (Lite and Portable)
+- `apps.json`: a list of installed apps and their data folders, used to find what a removed app leaves behind (Lite and Portable)
+
+The activity log is kept in memory and is gone when you close the app. It is written to a file only if you choose **Save as file** in the **Activity log** window. Your Windows account name is hidden in it, but it names the apps that were closed, so read it before you share it.
+
+## What starts a cleanup
+
+Only you. The app never scans, cleans, closes apps, trims memory or restarts the PC by itself. When they start, the Lite and Portable editions only compare the installed apps with the list above, to tell you when a removed app left folders behind.
+
+## Questions
+
+Open an issue at https://github.com/Vorkode/WinSmoothPro/issues. For security problems, see [SECURITY.md](SECURITY.md).

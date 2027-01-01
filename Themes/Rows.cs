@@ -108,7 +108,7 @@ public sealed class NavRow : Button
     public string? TrailingIcon { get => (string?)GetValue(TrailingIconProperty); set => SetValue(TrailingIconProperty, value); }
 }
 
-/// <summary>One line of the scan result, with the colour it has in the size bar.</summary>
+/// <summary>One line of the scan result, with the color it has in the size bar.</summary>
 public sealed class ShareRow : Control
 {
     public static readonly DependencyProperty TitleProperty = DependencyProperty.Register(

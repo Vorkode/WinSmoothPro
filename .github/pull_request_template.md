@@ -1,22 +1,6 @@
-## Summary
+<!-- What changes, and why? One or two sentences are enough. Link the issue if there is one, e.g. Fixes #12 -->
 
-<!-- Describe what this pull request changes and why. -->
-
-## Related Issue
-
-<!-- Link any related issue, e.g. Fixes #12 -->
-
-## Type of Change
-
-- [ ] Bug fix (non-breaking change that fixes an issue)
-- [ ] New feature (non-breaking change that adds functionality)
-- [ ] Performance or safety improvement
-- [ ] Documentation / workflow / repository housekeeping
-
-## Safety & Verification Checklist
-
-- [ ] Code follows the rules in `.editorconfig`
-- [ ] No sensitive files, certificates (`*.pfx`), or secrets are included
-- [ ] Core Windows OS processes remain protected in `ProcessManager`
-- [ ] Browser logins, cookies, and bookmarks remain untouched in `CleanupEngine`
-- [ ] GitHub Actions CI build passes cleanly on `windows-latest`
+- [ ] `.\build.ps1` passes
+- [ ] No keys, certificates or passwords are included
+- [ ] Windows, security and driver programs are still protected in `ProcessManager`
+- [ ] Logins, cookies and bookmarks are still left alone by `CleanupEngine`

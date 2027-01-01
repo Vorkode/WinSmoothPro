@@ -46,7 +46,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    public string WindowTitle { get; } = $"{AppInfo.DisplayName} — Windows 10 & 11 Optimizer";
+    public string WindowTitle { get; } = AppInfo.DisplayName;
 
     public string VersionTag { get; } = AppInfo.VersionTag;
 
@@ -356,7 +356,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (Exception ex)
         {
             error = ex;
-            Preview.Show($"{name} did not finish", "An unexpected error stopped it.", [new ResultRow("The run log has the details.")]);
+            Preview.Show($"{name} did not finish", "An unexpected error stopped it.", [new ResultRow("The log has the details.")]);
             Log.Add($"{name} failed: {ex.GetType().Name}: {ex.Message}");
         }
         finally
@@ -424,7 +424,7 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (CleanupOperationResult operation in report.Operations)
         {
             bool isDns = operation.Operation == "DNS Flush";
-            Log.Add($"{operation.Operation}: {operation.Status} — {operation.Detail}", operation.FinishedAt);
+            Log.Add($"{operation.Operation}: {operation.Status}. {operation.Detail}", operation.FinishedAt);
             Log.Add($"{operation.Operation} duration: {operation.Duration.TotalMilliseconds:0} ms", operation.FinishedAt);
             Log.AddDiagnostic(
                 operation.Operation,
@@ -439,7 +439,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         foreach (SkippedCleanupItem item in report.SkippedItems.Take(MaxLoggedItems))
         {
-            Log.AddDiagnostic("Skipped item", "Skipped", $"{item.Path} — reason: {item.Reason}");
+            Log.AddDiagnostic("Skipped item", "Skipped", $"{item.Path}, reason: {item.Reason}");
         }
 
         int notListed = report.FilesSkipped + report.FilesBlocked - MaxLoggedItems;

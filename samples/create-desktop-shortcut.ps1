@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Creates a convenient Desktop shortcut for WinSmoothPro.exe.
+    Creates a desktop shortcut for WinSmooth Pro.
 
 .EXAMPLE
     .\create-desktop-shortcut.ps1 -ExePath "C:\Tools\WinSmooth-Portable.exe"
@@ -22,7 +22,7 @@ $wshShell = New-Object -ComObject WScript.Shell
 $shortcut = $wshShell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = $resolvedExe
 $shortcut.WorkingDirectory = Split-Path -Parent $resolvedExe
-$shortcut.Description = "WinSmooth Pro — Compact Windows 10 & 11 Performance & Cleanup Utility"
+$shortcut.Description = "Cleanup utility for Windows 10 and 11"
 $shortcut.Save()
 
 Write-Host "Desktop shortcut created: $shortcutPath" -ForegroundColor Green

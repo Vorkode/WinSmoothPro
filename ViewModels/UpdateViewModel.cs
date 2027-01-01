@@ -13,7 +13,7 @@ namespace WinSmoothPro.ViewModels;
 /// <summary>The update check and installation in the Lite and Portable editions.</summary>
 public sealed partial class UpdateViewModel(IWindowService window, OperationViewModel operation, RunLogViewModel log) : ObservableObject
 {
-    private const string DialogTitle = "WinSmooth Pro — Updates";
+    private const string DialogTitle = "WinSmooth Pro updates";
     private UpdateInfo? _available;
 
     public bool IsSupported { get; } = UpdateService.IsSupported;

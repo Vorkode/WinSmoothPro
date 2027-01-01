@@ -1,76 +1,85 @@
-# Architecture Overview
+# Architecture
 
-**WinSmooth Pro** is a lightweight, native-feeling Windows 10 & 11 desktop utility built with **C# / .NET 10 WPF** (`net10.0-windows`). It is engineered to avoid UI freezes by running all disk scans, cleanup passes, process shutdowns, and Windows memory API calls asynchronously off the UI thread.
+WinSmooth Pro is a WPF app on .NET 10 (`net10.0-windows`). Scans, cleanups and memory trims run in the background, so the window stays usable while they work.
 
-## Project Structure
+## Project structure
 
 ```text
 WinSmoothPro/
-├── App.xaml / App.xaml.cs          # WPF application entry point & global exception guard
-├── MainWindow.xaml / .xaml.cs      # Fluent dark & light violet UI, radial telemetry gauges, Standard/Advanced modes
-├── RunLogWindow.xaml / .xaml.cs    # Themed Run Log & Developer Diagnostics viewer
-├── LeftoversWindow.xaml / .xaml.cs # Folders left behind by removed apps
-├── ThemedDialog.xaml / .xaml.cs    # Themed confirmation, info, and warning pop-up dialogs
-├── app.manifest                    # asInvoker execution level + Windows 10/11 + PerMonitorV2 DPI
-├── WinSmoothPro.csproj             # .NET 10 WPF project configuration (Desktop & StoreEdition builds)
+├── App.xaml                        # Startup and the last handler for unexpected errors
+├── MainWindow.xaml                 # Main window: Standard and Advanced mode, results, gauges
+├── RunLogWindow.xaml               # Activity log and technical details
+├── LeftoversWindow.xaml            # Folders left behind by removed apps
+├── ThemedDialog.xaml               # Questions, messages and the About box
+├── app.manifest                    # asInvoker, Windows 10/11, PerMonitorV2 DPI
+├── WinSmoothPro.csproj             # App version and build settings
+├── global.json                     # Keeps the build on .NET 10 and selects the test runner
+├── build.ps1                       # All checks, both builds, the tests and the release files
+├── Assets/                         # Icons, badges and the public update keys
 ├── Themes/
-│   ├── DarkTheme.xaml              # Default violet dark color palette
-│   ├── LightTheme.xaml             # Violet light color palette
+│   ├── DarkTheme.xaml              # Violet dark colors
+│   ├── LightTheme.xaml             # Violet light colors
 │   ├── ContrastTheme.xaml          # Windows high contrast colors
 │   ├── Controls.xaml               # Control styles shared by every window
-│   └── *.cs                        # Small controls used by the rows and texts
+│   └── *.cs                        # Small controls for the rows and texts
 ├── Services/
-│   ├── AppCacheLocator.cs          # Finds rebuildable app and developer tool caches by their known layout
+│   ├── AppCacheLocator.cs          # Finds app and developer tool caches by their known layout
 │   ├── AppInfo.cs                  # App name and version, read from the build
-│   ├── AppRestart.cs               # Restarts as Administrator (compiled out of the Store edition)
-│   ├── AppRuntime.cs               # Packaged MSIX & StoreEdition build detection ([LibraryImport])
-│   ├── AppWindows.cs               # Lists open windows and asks them to close ([LibraryImport])
-│   ├── BoundedLogBuffer.cs         # 500-line capped in-memory log buffer for flat memory usage
-│   ├── CleanupEngine.cs            # Safe disk scanner, browser cache detector, & native DNS/cleanup executor
+│   ├── AppRestart.cs               # Restarts as Administrator (not in the Store edition)
+│   ├── AppRuntime.cs               # Tells the Store edition from the desktop editions
+│   ├── AppWindows.cs               # Lists open windows and asks them to close
+│   ├── BoundedLogBuffer.cs         # Log in memory, 500 lines at most
+│   ├── CleanupEngine.cs            # Scans and cleans; also flushes the DNS cache
 │   ├── DeliveryOptimizationCache.cs # Clears the Delivery Optimization cache through Windows
-│   ├── DiagnosticLog.cs            # Redacted structured developer diagnostics ([GeneratedRegex])
-│   ├── InstalledApps.cs            # Installed programs and Store packages, read from the registry
-│   ├── IWindowService.cs           # What the view models need from the window, replaceable in tests
-│   ├── Leftovers.cs                # Finds folders that no installed app owns; never lists keys, drivers or Windows
+│   ├── DiagnosticLog.cs            # Technical log lines without the account name
 │   ├── DllSearchPath.cs            # Loads Windows DLLs from System32 only
-│   ├── NativeMemoryEngine.cs       # Working-set trimming + desktop kernel Standby Memory List purge
-│   ├── PageFileReset.cs            # Wipes the page file at the next restart, once (desktop only)
-│   ├── ProcessManager.cs           # User-session app closer with strict OS process protection
-│   ├── RecycleBin.cs               # Size, emptying and moving folders to the Recycle Bin
-│   ├── RingGeometryHelper.cs       # Frozen StreamGeometry arc builder for live RAM & Disk gauges
-│   ├── SafeDelete.cs               # Deletes through a verified handle, so links cannot redirect a delete
+│   ├── InstalledApps.cs            # Installed programs and Store packages, from the registry
+│   ├── IWindowService.cs           # What the view models need from the window
+│   ├── Leftovers.cs                # Finds folders that no installed app owns
+│   ├── NativeMemoryEngine.cs       # Trims working sets; purges the standby list (not in the Store edition)
+│   ├── PageFileReset.cs            # Wipes the page file once at the next restart (not in the Store edition)
+│   ├── ProcessManager.cs           # Closes user apps and knows which processes to leave alone
+│   ├── RecycleBin.cs               # Size, emptying, and moving folders into it
+│   ├── RingGeometryHelper.cs       # Draws the arcs of the gauges
+│   ├── SafeDelete.cs               # Deletes through a checked handle, so a link cannot redirect it
+│   ├── SystemTelemetry.cs          # Memory and disk numbers, and the Administrator check
 │   ├── TextScale.cs                # Follows the Windows text size setting
-│   ├── Wmi.cs                      # Small helper for Windows management queries
-│   ├── SystemTelemetry.cs          # RAM & dynamic system drive telemetry + Administrator check
-│   ├── ThemeManager.cs             # Live Dark/Light ResourceDictionary switcher & local preference store
+│   ├── ThemeManager.cs             # Switches the theme and remembers it
 │   ├── UpdateManifest.cs           # Checks the signature and contents of update.json
-│   ├── UpdatePreference.cs         # Stores whether to check for updates at startup
-│   ├── UpdateService.cs            # Downloads, verifies and installs an update
-│   ├── WindowsUpdateLeftovers.cs   # Old update logs, replaced update files and Windows.old (desktop only)
-│   ├── WindowService.cs            # Shows the themed dialogs for the view models
-│   └── WindowHelper.cs             # Shared Windows 10/11 DWM title bar, border & corner helper ([LibraryImport])
-├── ViewModels/                     # MVVM state and commands (CommunityToolkit.Mvvm), result texts and warnings
-│   ├── MainViewModel.cs            # Runs the scan, cleanup and memory cleaner; owns the other view models
+│   ├── UpdatePreference.cs         # Remembers whether to check for updates at startup
+│   ├── UpdateService.cs            # Downloads, checks and installs an update
+│   ├── WindowHelper.cs             # Title bar and border colors
+│   ├── WindowService.cs            # Shows the dialogs for the view models
+│   ├── WindowsUpdateLeftovers.cs   # Old update logs, replaced files, Windows.old (not in the Store edition)
+│   └── Wmi.cs                      # Helper for Windows management queries
+├── ViewModels/
+│   ├── MainViewModel.cs            # Runs scans and cleanups; owns the other view models
 │   ├── UpdateViewModel.cs          # Update check, download and restart (Lite and Portable)
-│   └── ...                         # Options, progress, preview, gauges, log, edition and layout
-├── global.json                     # Pins the .NET 10 SDK and selects the test runner
-├── tests/                          # xUnit v3 unit test suite (Microsoft.Testing.Platform)
-├── docs/                           # Architecture & Code Signing guides
-├── samples/                        # PowerShell verification & shortcut helper scripts
-└── .github/workflows/              # Automated CI & Release (Build, Sign, Attest, Publish)
+│   └── ...                         # Options, progress, review, gauges, log and layout
+├── msix/                           # Package manifest for the Microsoft Store
+├── tests/                          # xUnit v3 tests
+├── docs/                           # This file and the code signing guide
+├── samples/                        # Scripts to check a download and to make a shortcut
+└── .github/                        # Build, security scans, release and templates
 ```
 
-## Core Design Principles
+## Window and logic
 
-1. **MVVM:** `MainWindow.xaml.cs` handles only the window itself (size, theme, timer, log window). Everything the window shows is bound to `MainViewModel`, which reaches dialogs only through `IWindowService`, so tests run without a window.
-2. **Zero UI Thread Blocking:**
-   - Scanning (`CleanupEngine.ScanAsync`), cleaning (`CleanupEngine.ExecuteCleanAsync`), and memory purging (`NativeMemoryEngine.CleanMemoryAsync`) run on background threads via `Task.Run` with `IProgress<(int pct, string msg)>` callbacks.
-3. **Least-Privilege by Default (`asInvoker`) & Store Edition:**
-   - `app.manifest` requests `asInvoker` instead of forcing `requireAdministrator`. In standalone desktop builds, users can run routine cleanup immediately and optionally elevate for kernel Standby List purging or protected Windows caches (`%SystemRoot%\Prefetch`, `SoftwareDistribution`).
-   - Microsoft Store MSIX packages are built with `-p:StoreEdition=true`, which compiles out UAC self-elevation and kernel Standby List purging while keeping working-set trimming and file/browser cleanup under standard user privileges. Newer Windows versions allow the DNS flush only for Administrators, so the Store edition reports it as not done there.
-4. **Strict Safety Guardrails:**
-   - **OS Process Protection:** `ProcessManager.ProtectedProcesses` explicitly shields Session 0 processes and critical Windows components (`dwm`, `explorer`, `lsass`, `csrss`, `svchost`, `msmpeng`, `winlogon`, etc.).
-   - **Closing Apps:** `ProcessManager.CloseUserAppsAsync` finishes before any cleaning starts. It sends `WM_CLOSE` to every app window, asks before stopping apps that keep a window open, and closes only the folder windows of `explorer.exe`.
-   - **Cache-Only Browser Cleaning:** `CleanupEngine` targets only known cache subdirectories (`Cache`, `Code Cache`, `GPUCache`, shader and component caches, `Shared Dictionary`, `Service Worker\CacheStorage`, Firefox `cache2`, `startupCache` and `thumbnails`) — never cookies, saved passwords, bookmarks, or history databases.
-   - **Known App Caches Only:** `AppCacheLocator` matches app caches by the Chromium profile layout and a fixed list of developer tools, never by the word "cache" alone. Folders such as `Package Cache`, `WebCache` and a Store app's `LocalCache` can hold needed files or logins and are not deleted.
-   - **Graceful Locked-File Skipping:** Files currently locked by Windows or active services are skipped cleanly without crashing or interrupting the pass.
+`MainWindow.xaml.cs` looks after the window only: size, theme, timer and the log window. Everything the window shows is bound to `MainViewModel`, using the MVVM Community Toolkit. The view models open dialogs only through `IWindowService`, so the tests run without a window.
+
+`CleanupEngine.ScanAsync`, `CleanupEngine.ExecuteCleanAsync` and `NativeMemoryEngine.CleanMemoryAsync` do their work on background threads and report a percentage and a short text back to the window.
+
+## Desktop and Store editions
+
+`app.manifest` asks for normal user rights (`asInvoker`). In the Lite and Portable editions you can restart the app as Administrator for the standby list, `%SystemRoot%\Prefetch`, the Windows Update cache and the other protected items.
+
+The Store package is built with `-p:StoreEdition=true`. That build contains no code to restart as Administrator, purge the standby list, reset the page file or run the Windows Update tools. It still trims working sets and cleans files and browser caches. Newer Windows versions let only Administrators flush the DNS cache, so there the Store edition reports that step as not done.
+
+## Safety rules
+
+- **Closing apps:** `ProcessManager.CloseUserAppsAsync` finishes before any cleaning starts. It sends `WM_CLOSE` to every app window and asks again before it stops an app that keeps a window open. Of `explorer.exe` it closes only the folder windows. Session 0 and the processes in `ProcessManager.ProtectedProcesses` are left alone.
+- **Browsers:** Only known cache folders are cleaned: `Cache`, `Code Cache`, `GPUCache`, the shader and component caches, `Shared Dictionary`, `Service Worker\CacheStorage`, and `cache2`, `startupCache` and `thumbnails` in Firefox. Cookies, passwords, bookmarks and history are somewhere else and are not touched.
+- **App caches:** `AppCacheLocator` knows the Chromium profile layout and a fixed list of developer tools. The word "cache" in a folder name is never enough. `Package Cache`, `WebCache` and the `LocalCache` of a Store app can hold files or logins that are still needed, so they stay.
+- **Leftovers:** Only folders that no installed app seems to own are listed, never key or Windows folders. The ones you pick go to the Recycle Bin, and cleaning leaves them there.
+- **Windows files:** `WindowsUpdateLeftovers` leaves these to `Dism.exe` and Disk Cleanup instead of deleting them itself.
+- **Files in use:** They are skipped and counted, and the cleanup goes on.

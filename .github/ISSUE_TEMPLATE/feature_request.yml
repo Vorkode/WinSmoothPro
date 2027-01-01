@@ -1,28 +1,27 @@
 name: Feature Request
-description: Suggest a new feature or improvement for WinSmooth Pro
+description: Something the app should do or do better
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Problem or Motivation
-      description: What problem does this feature solve, or what workflow would it improve?
+      label: What is missing?
+      description: What are you trying to do, and what gets in the way?
     validations:
       required: true
 
   - type: textarea
     id: solution
     attributes:
-      label: Proposed Solution
-      description: Describe how you envision this feature working in WinSmooth Pro.
+      label: How should it work?
     validations:
       required: true
 
   - type: textarea
     id: alternatives
     attributes:
-      label: Alternatives Considered
-      description: Any alternative approaches or safety trade-offs to keep in mind?
+      label: Anything else?
+      description: Other ways to do it, or risks to keep in mind.
     validations:
       required: false

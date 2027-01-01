@@ -41,7 +41,7 @@ project.fragment.lock.json
 *.nuget.props
 *.nuget.targets
 
-# Code Signing Certificates & Secrets (NEVER commit!)
+# Code Signing Certificates & Secrets (never commit these)
 *.pfx
 *.p12
 *.cer

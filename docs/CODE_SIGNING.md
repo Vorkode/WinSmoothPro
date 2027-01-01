@@ -1,63 +1,52 @@
-# Code Signing Guide for WinSmooth Pro
+# Code signing
 
-Every release has **GitHub Build Provenance Attestation** and **SHA-256 checksums** (`SHA256SUMS.txt`), which need no setup. Releases also need the update key described below. To eliminate Windows SmartScreen "Unknown Publisher" warnings for end users, choose one of the three signing options below. None of them needs a local build.
+Every release has SHA-256 checksums (`SHA256SUMS.txt`) and a GitHub build provenance attestation. Both work without any setup. A release also needs the update key described below.
 
----
+Signing the EXE files with a Windows certificate is optional, and at the moment they are not signed. Only the Microsoft Store package installs without a SmartScreen warning from the start. A signed EXE can still show one until it has built up a [reputation](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options).
 
-## Update Key (Required for Every Release)
+## Update key (required)
 
-The Lite and Portable editions install an update only if `update.json` is signed with the project's own key. This key is free and is not a Windows certificate, so it does not affect SmartScreen.
+The Lite and Portable editions install an update only if `update.json` is signed with the project's own key. The key is free. It is not a Windows certificate, so it changes nothing for SmartScreen.
 
-- **Repository Secrets:** `UPDATE_SIGNING_KEY` (the whole password-protected private key file) and `UPDATE_SIGNING_KEY_PASSWORD`.
-- **Public key:** `Assets/update-public.pem`, which is built into the app. A second public key, `Assets/update-public-2.pem`, may sit beside it; make it with `.github/tools/new-update-key.ps1` and keep its private file offline. `release.yml` stops if the two do not match.
-- **Backup:** Keep the private key and its password somewhere safe outside the repository. Without them, installed versions cannot accept new updates.
+- The private key is in two repository secrets: `UPDATE_SIGNING_KEY` (the whole password-protected key file) and `UPDATE_SIGNING_KEY_PASSWORD`.
+- The public key is `Assets/update-public.pem` and is built into the app. `release.yml` stops if the two do not belong together.
+- A second public key may sit beside it as `Assets/update-public-2.pem`. Make it with `.github/tools/new-update-key.ps1` and keep its private file offline.
+- Keep the private key and its password somewhere safe outside the repository. Without them, installed versions cannot accept new updates.
 
----
+## Microsoft Store
 
-## Option 1: Microsoft Store Distribution (Free Automatic Microsoft Signing)
+Microsoft signs the MSIX package for free when it goes through the Store, so no certificate is needed.
 
-If you distribute WinSmooth Pro as an **MSIX** package through the **Microsoft Store**, Microsoft **automatically signs your package for free** with Microsoft's trusted Store certificate during certification — no paid code-signing certificate required.
+1. Register a developer account in [Partner Center](https://partner.microsoft.com/dashboard) and reserve the app name.
+2. Build the package with `.\build.ps1 -Release`, or take `WinSmooth-Store.msix` from the release.
+3. Upload it to Partner Center as it is, unsigned.
+4. Do the same for every new version. The release workflow does not submit anything to the Store.
 
-### How it works
-1. Register a developer account in [Microsoft Partner Center](https://partner.microsoft.com/dashboard).
-2. Create an app reservation for **WinSmooth Pro** and note your Store App ID.
-3. Package the published WPF output as an `.msix` via Windows SDK `makeappx.exe` (`.\build.ps1 -Release` or GitHub Actions `release.yml`). Upload the unsigned `.msix` directly to Partner Center — Microsoft signs it automatically with Microsoft's official Store certificate during certification.
-4. Repeat the upload in Partner Center for every new version. The release workflow does not submit to the Store.
+The package declares `runFullTrust`, because it is a desktop app. It is built with `-p:StoreEdition=true`, without the code for Administrator rights and the standby list.
 
-> **Note:** As a packaged Win32 `.NET 10` WPF desktop app, the MSIX manifest declares `runFullTrust`. The Store package is built with `-p:StoreEdition=true`, which compiles out UAC self-elevation (`runas`) and kernel Standby List purging (`NtSetSystemInformation`) so it runs strictly with standard user privileges.
+`release.yml` never signs the MSIX. A certificate whose name differs from the publisher in the package manifest [cannot sign it](https://learn.microsoft.com/azure/artifact-signing/faq).
 
----
+## Signing the EXE files with Artifact Signing
 
-## Option 2: Microsoft Artifact Signing (Trusted Signing) in GitHub Actions (Recommended for Direct `.exe`)
+`release.yml` supports Microsoft Artifact Signing (formerly Azure Trusted Signing). It signs in to Azure without a stored password.
 
-WinSmooth Pro's `.github/workflows/release.yml` already includes built-in support for **Microsoft Artifact Signing** (formerly *Azure Trusted Signing*) via `azure/artifact-signing-action@v2` using keyless **Azure OIDC**.
+First check that you [can get a certificate](https://learn.microsoft.com/azure/artifact-signing/quickstart). Public Trust certificates are for organizations in the United States, Canada, the European Union, the United Kingdom, Australia, New Zealand, Japan, South Korea, Singapore, Switzerland, Norway and Israel, and for individual developers only in the United States or Canada. The service is paid monthly and needs a paid Azure subscription. Checking your identity can take up to 30 business days.
 
-### Setup Steps
-1. In the Azure Portal, create an **Artifact Signing Account** and complete Identity Validation.
-2. Create a **Public Trust Certificate Profile** under that account.
-3. Create a Microsoft Entra App Registration with a **Federated Credential** for your GitHub repository and assign it the **Trusted Signing Certificate Profile Signer** role.
-4. In your GitHub repository, go to **Settings → Secrets and variables → Actions**:
-   - Add **Repository Secrets**:
-     - `AZURE_CLIENT_ID`
-     - `AZURE_TENANT_ID`
-     - `AZURE_SUBSCRIPTION_ID`
-   - Add **Repository Variables**:
-     - `SIGNING_ENDPOINT` (e.g., `https://eus.codesigning.azure.net/`)
-     - `SIGNING_ACCOUNT_NAME`
-     - `SIGNING_CERT_PROFILE`
-5. Push a version tag (for example `v1.4.0`). GitHub Actions automatically builds, signs with Microsoft Artifact Signing, timestamps via `http://timestamp.acs.microsoft.com`, generates `SHA256SUMS.txt`, and publishes the GitHub Release.
+1. In the Azure portal, create an Artifact Signing account and complete the identity validation.
+2. Create a Public Trust certificate profile in that account.
+3. Create an app registration in Microsoft Entra with a federated credential for this repository, and give it the role **Artifact Signing Certificate Profile Signer**.
+4. In the repository, open **Settings → Secrets and variables → Actions** and add:
+   - the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`
+   - the variables `SIGNING_ENDPOINT` (for example `https://eus.codesigning.azure.net/`), `SIGNING_ACCOUNT_NAME` and `SIGNING_CERT_PROFILE`
+5. Push a version tag. The workflow signs the EXE files before it writes the checksums and publishes the release.
 
----
+## Signing the EXE files with a `.pfx` certificate
 
-## Option 3: Traditional OV / EV Code Signing Certificate (`.pfx`)
+`release.yml` uses this when Artifact Signing is not set up. It works only if you have the certificate as a `.pfx` file. Since June 2023 the private key of a new OV certificate must stay on a [hardware token or in a cloud HSM](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options), so a newly bought one usually cannot be used this way.
 
-If you already own a `.pfx` code-signing certificate:
-
-1. Convert your `.pfx` file to Base64:
+1. Copy the file as Base64 text:
    ```powershell
    [Convert]::ToBase64String([IO.File]::ReadAllBytes("your-cert.pfx")) | Set-Clipboard
    ```
-2. In your GitHub repository, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
-   - `CERT_BASE64`: The Base64 string of your `.pfx` file.
-   - `CERT_PASSWORD`: Your certificate password.
-3. Push a tag (for example `v1.4.0`). `release.yml` automatically detects the secrets, signs the `.exe` and `.msix` files with `signtool.exe` (SHA-256 + DigiCert RFC 3161 timestamp), and deletes the temporary certificate immediately after signing.
+2. In **Settings → Secrets and variables → Actions**, add it as the secret `CERT_BASE64`, and the password of the certificate as `CERT_PASSWORD`.
+3. Push a version tag. The workflow signs the EXE files with `signtool.exe`, adds a DigiCert timestamp and deletes its copy of the certificate.

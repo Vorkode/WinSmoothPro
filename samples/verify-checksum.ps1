@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Verifies the SHA-256 checksum of a downloaded WinSmoothPro executable against SHA256SUMS.txt.
+    Checks a downloaded WinSmooth Pro file against SHA256SUMS.txt.
 
 .EXAMPLE
     .\verify-checksum.ps1 -ExePath ".\WinSmooth-Portable.exe" -ChecksumFile ".\SHA256SUMS.txt"
