@@ -69,7 +69,7 @@ public partial class ThemedDialog : Window
     {
         var spec = new DialogSpec(
             "About WinSmooth Pro",
-            "Cleans temporary files and caches on Windows 10 and 11.\n\n\u00A9 2026 Vorkode. Free software under the GNU GPL v3, with no warranty.",
+            "Cleans temporary files and caches on Windows 10 and 11.\n\n\u00A9 2026-2027 Vorkode. Free software under the GNU GPL v3, with no warranty.",
             "Close");
         _ = Show(new ThemedDialog(owner, spec, isAbout: true), owner);
     }

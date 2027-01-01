@@ -31,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [1.4.3] - 2027-01-02
 
+Not released on its own; its changes are part of 1.4.4.
+
 ### Added
 - Cleanup of old Windows update logs, as Administrator.
 - Option to wipe the page file at the next restart.

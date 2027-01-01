@@ -11,6 +11,15 @@ The xUnit.net package page identifies the package as Apache 2.0. Apache-2.0 is c
 
 This report must be regenerated when a `PackageReference` changes. Do not add a package without adding its license and source to this table.
 
+## .NET runtime
+
+The Portable and Store editions carry the Microsoft .NET 10 runtime and WPF, so that nothing else has to be installed. The Lite edition uses the runtime already installed on the PC. Most of these files are under the [MIT license](https://github.com/dotnet/runtime/blob/main/LICENSE.TXT), Copyright (c) .NET Foundation and Contributors. [Some Windows files](https://github.com/dotnet/core/blob/main/license-information-windows.md) have their own terms:
+
+| Files | License |
+| --- | --- |
+| `coreclr.dll`, `Microsoft.DiaSymReader.Native.amd64.dll`, `PresentationNative_cor3.dll`, `vcruntime140_cor3.dll`, `wpfgfx_cor3.dll`, and the runtime inside the single-file Portable EXE | [.NET Library License](https://dotnet.microsoft.com/dotnet_library_license.htm) |
+| `D3DCompiler_47_cor3.dll` | [Windows SDK License](https://learn.microsoft.com/legal/windows-sdk/license) |
+
 ## CommunityToolkit.Mvvm
 
 Copyright © .NET Foundation and Contributors. All rights reserved.

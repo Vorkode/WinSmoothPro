@@ -57,7 +57,7 @@ WinSmoothPro/
 ├── tests/                          # xUnit v3 unit test suite (Microsoft.Testing.Platform)
 ├── docs/                           # Architecture & Code Signing guides
 ├── samples/                        # PowerShell verification & shortcut helper scripts
-└── .github/workflows/              # Automated CI & Release (Build, Sign, Attest, Publish)
+└── .github/workflows/              # CI, security scans and release (build, sign, attest, publish)
 ```
 
 ## Core Design Principles
@@ -73,4 +73,6 @@ WinSmoothPro/
    - **Closing Apps:** `ProcessManager.CloseUserAppsAsync` finishes before any cleaning starts. It sends `WM_CLOSE` to every app window, asks before stopping apps that keep a window open, and closes only the folder windows of `explorer.exe`.
    - **Cache-Only Browser Cleaning:** `CleanupEngine` targets only known cache subdirectories (`Cache`, `Code Cache`, `GPUCache`, shader and component caches, `Shared Dictionary`, `Service Worker\CacheStorage`, Firefox `cache2`, `startupCache` and `thumbnails`) — never cookies, saved passwords, bookmarks, or history databases.
    - **Known App Caches Only:** `AppCacheLocator` matches app caches by the Chromium profile layout and a fixed list of developer tools, never by the word "cache" alone. Folders such as `Package Cache`, `WebCache` and a Store app's `LocalCache` can hold needed files or logins and are not deleted.
+   - **Leftovers:** `Leftovers` lists only folders no installed app seems to own, never key or Windows folders. Chosen folders go to the Recycle Bin, and cleaning keeps them there.
+   - **Windows' Own Tools:** `WindowsUpdateLeftovers` uses `Dism.exe` and Disk Cleanup for Windows files, and is not part of the Store edition. Neither is `PageFileReset`.
    - **Graceful Locked-File Skipping:** Files currently locked by Windows or active services are skipped cleanly without crashing or interrupting the pass.
