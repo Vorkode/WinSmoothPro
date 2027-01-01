@@ -1,15 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.Diagnostics;
 using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Microsoft.Win32;
 using WinSmoothPro.Services;
 
 namespace WinSmoothPro.ViewModels;
@@ -132,48 +129,6 @@ public sealed partial class LeftoversViewModel : ObservableObject
     {
         LeftoverRoots roots = LeftoverRoots.ForThisUser();
         AppInventory apps = AppInventory.Read();
-        return Leftovers.Find(roots, apps, NamesInUse(roots), Leftovers.Load(Leftovers.MemoryFile), cancellationToken);
-    }
-
-    // Running programs, services, program folders and commands: a folder with one of these names is not a leftover.
-    private static List<string> NamesInUse(LeftoverRoots roots)
-    {
-        var names = new List<string>();
-        foreach (Process process in Process.GetProcesses())
-        {
-            using (process)
-            {
-                names.Add(process.ProcessName);
-            }
-        }
-
-        using (RegistryKey? services = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services"))
-        {
-            names.AddRange(services?.GetSubKeyNames() ?? []);
-        }
-
-        var options = new EnumerationOptions { IgnoreInaccessible = true };
-        foreach (string folder in new[]
-        {
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-            Path.Combine(roots.Local, "Programs"),
-        })
-        {
-            if (Directory.Exists(folder))
-            {
-                names.AddRange(Directory.EnumerateDirectories(folder, "*", options).Select(Path.GetFileName).OfType<string>());
-            }
-        }
-
-        foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (Directory.Exists(folder))
-            {
-                names.AddRange(Directory.EnumerateFiles(folder, "*.exe", options).Select(Path.GetFileNameWithoutExtension).OfType<string>());
-            }
-        }
-
-        return names;
+        return Leftovers.Find(roots, apps, Leftovers.NamesInUse(roots), Leftovers.Load(Leftovers.MemoryFile), cancellationToken);
     }
 }

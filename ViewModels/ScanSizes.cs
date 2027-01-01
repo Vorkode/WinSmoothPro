@@ -38,6 +38,12 @@ public sealed partial class ScanSizes : ObservableObject
     public partial ItemSize Shader { get; private set; } = ItemSize.None;
 
     [ObservableProperty]
+    public partial ItemSize ProtectedCache { get; private set; } = ItemSize.None;
+
+    [ObservableProperty]
+    public partial ItemSize UpdateLogs { get; private set; } = ItemSize.None;
+
+    [ObservableProperty]
     public partial ItemSize System { get; private set; } = ItemSize.None;
 
     [ObservableProperty]
@@ -61,8 +67,8 @@ public sealed partial class ScanSizes : ObservableObject
     /// <param name="canElevate">True when restarting as Administrator would let the app read more.</param>
     public void Show(ScanReport scan, CleanupOptions options, bool canElevate)
     {
-        long system = scan.DetailedSystemBytes + scan.ShaderThumbBytes;
-        bool hasSystem = options.CleanDetailedSystem || options.CleanShaderAndThumbnails || options.CleanProtectedCaches;
+        long system = scan.DetailedSystemBytes + scan.ShaderThumbBytes + scan.UpdateLogBytes + scan.ProtectedCacheBytes;
+        bool hasSystem = options.CleanDetailedSystem || options.CleanShaderAndThumbnails || options.CleanProtectedCaches || options.HasUnknownSize;
 
         Apps = !options.KillBackgroundApps ? ItemSize.None : new ItemSize(DescribeApps(scan.RunningUserApps.Count));
         Temp = Size(options.CleanNormalTemp, scan.NormalTempBytes, scan.NormalTempBlocked, canElevate);
@@ -70,7 +76,9 @@ public sealed partial class ScanSizes : ObservableObject
         App = Size(options.CleanAppCaches, scan.AppCacheBytes);
         Detailed = Size(options.CleanDetailedSystem, scan.DetailedSystemBytes, scan.DetailedSystemBlocked, canElevate);
         Shader = Size(options.CleanShaderAndThumbnails, scan.ShaderThumbBytes);
-        System = Size(hasSystem, system, scan.DetailedSystemBlocked, canElevate);
+        ProtectedCache = Size(options.CleanProtectedCaches, scan.ProtectedCacheBytes, scan.ProtectedCacheBlocked, canElevate);
+        UpdateLogs = options.CleanUpdateLeftovers ? AtLeast(scan.UpdateLogBytes) : new ItemSize("Off");
+        System = options.HasUnknownSize ? AtLeast(system) : Size(hasSystem, system, scan.DetailedSystemBlocked || scan.ProtectedCacheBlocked, canElevate);
         RecycleBin = Size(options.EmptyRecycleBin, scan.RecycleBinBytes);
 
         TempShare = Share(scan.NormalTempBytes);
@@ -84,7 +92,7 @@ public sealed partial class ScanSizes : ObservableObject
     public void Clear()
     {
         IsReady = false;
-        Apps = Temp = Browser = App = Detailed = Shader = System = RecycleBin = ItemSize.None;
+        Apps = Temp = Browser = App = Detailed = Shader = ProtectedCache = UpdateLogs = System = RecycleBin = ItemSize.None;
         TempShare = BrowserShare = AppShare = SystemShare = RecycleShare = Share(0);
     }
 
@@ -96,6 +104,8 @@ public sealed partial class ScanSizes : ObservableObject
     };
 
     private static GridLength Share(long bytes) => new(bytes, GridUnitType.Star);
+
+    private static ItemSize AtLeast(long bytes) => new(bytes > 0 ? $"At least {SystemTelemetry.FormatBytes(bytes)}" : "Size unknown");
 
     // A blocked folder makes the measured size too small, so it is never shown as the full size.
     private static ItemSize Size(bool isSelected, long bytes, bool isBlocked = false, bool canElevate = false)
@@ -112,7 +122,7 @@ public sealed partial class ScanSizes : ObservableObject
 
         if (bytes > 0)
         {
-            return new ItemSize($"At least {SystemTelemetry.FormatBytes(bytes)}");
+            return AtLeast(bytes);
         }
 
         return canElevate ? new ItemSize("Needs Administrator", NeedsAdministrator: true) : new ItemSize("Protected by Windows");

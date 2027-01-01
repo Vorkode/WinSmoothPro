@@ -52,6 +52,15 @@ public sealed class EngineTests
         return cache;
     }
 
+    [Theory]
+    [InlineData("msiexec", true)]
+    [InlineData("VSCodeSetup-x64", true)]
+    [InlineData("unins000", true)]
+    [InlineData("TrustedInstaller", false)]
+    [InlineData("notepad", false)]
+    public void OnlyAppInstallersKeepRecentTempFiles(string process, bool isInstaller) =>
+        Assert.Equal(isInstaller, ProcessManager.IsInstaller(process));
+
     [Fact]
     public void WindowsLibrariesAreLoadedFromSystem32Only()
     {

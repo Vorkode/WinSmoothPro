@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace WinSmoothPro.Services;
 
@@ -38,7 +40,7 @@ public static partial class Leftovers
     // Windows, drivers, shared folders and everything that holds keys.
     private static readonly HashSet<string> Protected = new(Names)
     {
-        ".ssh", ".gnupg", ".keystores", ".tpm-ssh", ".config", ".aws", ".azure", ".kube",
+        ".ssh", ".gnupg", ".keystores", ".tpm-ssh", ".config", ".cache", ".local", ".aws", ".azure", ".kube",
         "Microsoft", "Packages", "Temp", "Programs", "Package Cache", "Common Files", "Comms", "Backup",
         "ConnectedDevicesPlatform", "D3DSCache", "Publishers", "PeerDistRepub", "PlaceholderTileLogoFolder",
         "VirtualStore", "SoftwareDistribution", "USOPrivate", "USOShared", "regid.1991-06.com.microsoft", "ssh",
@@ -51,7 +53,7 @@ public static partial class Leftovers
     private static readonly HashSet<string> Tools = new(Names)
     {
         ".android", "Android", ".gradle", "kotlin", ".m2", ".cargo", ".rustup", ".dotnet", "go", ".nuget", "NuGet",
-        "npm", "npm-cache", "pip", "uv", "pnpm", "ms-playwright", ".vscode", ".docker",
+        "npm", "npm-cache", ".npm", "pip", "uv", "pnpm", "Yarn", ".yarn", ".bun", ".deno", ".conda", "ms-playwright", ".vscode", ".docker",
     };
 
     // Apps whose folders are known exactly.
@@ -102,12 +104,9 @@ public static partial class Leftovers
             }
         }
 
-        foreach (RememberedApp app in Removed(remembered, apps))
+        foreach ((string app, Leftover item) in LeftByRemoved(roots, apps, owners, remembered, cancellationToken))
         {
-            foreach (string folder in app.Folders.Where(folder => IsDataFolder(roots, folder) && IsUsable(folder) && !IsOwned(folder, owners)))
-            {
-                Add(folder, $"Left by {app.Name}, which you removed", isSure: true);
-            }
+            found.TryAdd(item.Path, item);
         }
 
         foreach ((string name, Func<LeftoverRoots, string[]> folders) in Known)
@@ -156,6 +155,81 @@ public static partial class Leftovers
         }
 
         return [.. found.Values.OrderByDescending(item => item.IsSure).ThenByDescending(item => item.Bytes)];
+    }
+
+    /// <summary>The folders of apps that were seen before and are no longer installed.</summary>
+    public static IReadOnlyList<(string App, Leftover Item)> OfRemovedApps(
+        LeftoverRoots roots,
+        AppInventory apps,
+        IReadOnlyList<RememberedApp> remembered,
+        CancellationToken cancellationToken,
+        IEnumerable<string>? inUse = null)
+    {
+        ArgumentNullException.ThrowIfNull(roots);
+        ArgumentNullException.ThrowIfNull(apps);
+        ArgumentNullException.ThrowIfNull(remembered);
+        return Removed(remembered, apps).Any()
+            ? [.. LeftByRemoved(roots, apps, OwnerNames(apps, inUse ?? NamesInUse(roots)), remembered, cancellationToken)]
+            : [];
+    }
+
+    private static IEnumerable<(string App, Leftover Item)> LeftByRemoved(
+        LeftoverRoots roots, AppInventory apps, HashSet<string> owners, IEnumerable<RememberedApp> remembered, CancellationToken cancellationToken)
+    {
+        foreach (RememberedApp app in Removed(remembered, apps))
+        {
+            foreach (string folder in app.Folders.Where(folder => IsDataFolder(roots, folder) && IsUsable(folder) && !IsOwned(folder, owners)))
+            {
+                if (Measure(folder, cancellationToken) is var (bytes, lastUsed, holdsKeys) && !holdsKeys)
+                {
+                    yield return (app.Name, new Leftover(folder, $"Left by {app.Name}, which you removed", true, bytes, lastUsed));
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Running programs, services, program folders and commands. A folder with one of these names is not a leftover.
+    /// </summary>
+    public static IReadOnlyList<string> NamesInUse(LeftoverRoots roots)
+    {
+        var names = new List<string>();
+        foreach (Process process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                names.Add(process.ProcessName);
+            }
+        }
+
+        using (RegistryKey? services = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services"))
+        {
+            names.AddRange(services?.GetSubKeyNames() ?? []);
+        }
+
+        var options = new EnumerationOptions { IgnoreInaccessible = true };
+        foreach (string folder in new[]
+        {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            System.IO.Path.Combine(roots.Local, "Programs"),
+        })
+        {
+            if (Directory.Exists(folder))
+            {
+                names.AddRange(Directory.EnumerateDirectories(folder, "*", options).Select(System.IO.Path.GetFileName).OfType<string>());
+            }
+        }
+
+        foreach (string folder in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (Directory.Exists(folder))
+            {
+                names.AddRange(Directory.EnumerateFiles(folder, "*.exe", options).Select(System.IO.Path.GetFileNameWithoutExtension).OfType<string>());
+            }
+        }
+
+        return names;
     }
 
     /// <summary>Apps that were seen before and are no longer installed.</summary>

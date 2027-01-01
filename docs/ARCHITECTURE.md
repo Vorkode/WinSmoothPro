@@ -36,7 +36,7 @@ WinSmoothPro/
 │   ├── NativeMemoryEngine.cs       # Working-set trimming + desktop kernel Standby Memory List purge
 │   ├── PageFileReset.cs            # Wipes the page file at the next restart, once (desktop only)
 │   ├── ProcessManager.cs           # User-session app closer with strict OS process protection
-│   ├── RecycleBin.cs               # Size and emptying of the Recycle Bin
+│   ├── RecycleBin.cs               # Size, emptying and moving folders to the Recycle Bin
 │   ├── RingGeometryHelper.cs       # Frozen StreamGeometry arc builder for live RAM & Disk gauges
 │   ├── SafeDelete.cs               # Deletes through a verified handle, so links cannot redirect a delete
 │   ├── TextScale.cs                # Follows the Windows text size setting

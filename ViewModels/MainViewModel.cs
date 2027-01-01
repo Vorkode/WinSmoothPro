@@ -12,6 +12,8 @@ namespace WinSmoothPro.ViewModels;
 /// <summary>Runs the scan, the cleanup and the memory cleaner, and holds everything the main window shows.</summary>
 public sealed partial class MainViewModel : ObservableObject
 {
+    private const int MaxLoggedItems = 20;
+
     private readonly IWindowService _window;
     private readonly List<BrowserProfileInfo> _browsers;
     private CancellationTokenSource? _cancellation;
@@ -76,7 +78,8 @@ public sealed partial class MainViewModel : ObservableObject
     public bool ShowElevateNotice => Edition.CanElevate && Selection.HasAdministratorItems;
 
     /// <summary>The option for the previous Windows version shows only when there is one.</summary>
-    public bool HasOldWindows { get; }
+    [ObservableProperty]
+    public partial bool HasOldWindows { get; private set; }
 
     private bool IsFree => Operation.IsFree;
 
@@ -182,9 +185,10 @@ public sealed partial class MainViewModel : ObservableObject
             LeftoverRoots roots = LeftoverRoots.ForThisUser();
             AppInventory apps = AppInventory.Read();
             List<RememberedApp> before = Leftovers.Load(Leftovers.MemoryFile);
-            List<RememberedApp> removed = [.. Leftovers.Removed(before, apps).Where(app => app.Folders.Any(System.IO.Directory.Exists))];
+            // The same check as the list, so that the notice never names a folder the list leaves out.
+            var left = Leftovers.OfRemovedApps(roots, apps, before, CancellationToken.None);
             Leftovers.Save(Leftovers.MemoryFile, Leftovers.Remember(roots, apps, before));
-            return (removed.Select(app => app.Name).ToList(), removed.Sum(app => app.Folders.Count(System.IO.Directory.Exists)));
+            return (left.Select(item => item.App).Distinct().ToList(), left.Count);
         });
 
         if (folders > 0 && IsFree && _lastScan is null)
@@ -226,7 +230,9 @@ public sealed partial class MainViewModel : ObservableObject
             "Cleanup",
             "Cleaning",
             "Starting the cleanup...",
-            "You can cancel at any time.",
+            options.HasUnknownSize
+                ? "You can cancel, but a step that Windows does itself is always finished first."
+                : "You can cancel at any time.",
             hasPercent: true,
             async token =>
             {
@@ -237,6 +243,13 @@ public sealed partial class MainViewModel : ObservableObject
                 finished = true;
             },
             whenCancelled: ShowCancelledCleanup);
+#if !STORE_EDITION
+
+        // Windows.old is gone after a cleanup that removed it, and so is its option.
+        HasOldWindows = WindowsUpdateLeftovers.HasOldWindows;
+        Selection.OldWindows &= HasOldWindows;
+#endif
+
         return finished;
     }
 
@@ -411,8 +424,8 @@ public sealed partial class MainViewModel : ObservableObject
         foreach (CleanupOperationResult operation in report.Operations)
         {
             bool isDns = operation.Operation == "DNS Flush";
-            Log.Add($"{operation.Operation}: {operation.Status} — {operation.Detail}");
-            Log.Add($"{operation.Operation} duration: {operation.Duration.TotalMilliseconds:0} ms");
+            Log.Add($"{operation.Operation}: {operation.Status} — {operation.Detail}", operation.FinishedAt);
+            Log.Add($"{operation.Operation} duration: {operation.Duration.TotalMilliseconds:0} ms", operation.FinishedAt);
             Log.AddDiagnostic(
                 operation.Operation,
                 operation.Status,
@@ -424,10 +437,18 @@ public sealed partial class MainViewModel : ObservableObject
                     : null);
         }
 
-        foreach (SkippedCleanupItem item in report.SkippedItems.Take(20))
+        foreach (SkippedCleanupItem item in report.SkippedItems.Take(MaxLoggedItems))
         {
             Log.AddDiagnostic("Skipped item", "Skipped", $"{item.Path} — reason: {item.Reason}");
         }
+
+        int notListed = report.FilesSkipped + report.FilesBlocked - MaxLoggedItems;
+        if (notListed > 0)
+        {
+            Log.AddDiagnostic("Skipped items", "Skipped", $"{notListed} more not listed");
+        }
+
+        Log.Add($"Space freed: {SystemTelemetry.FormatBytes(report.TotalBytesFreed)}");
 
         Log.Add($"Cleanup ran for {report.Duration.TotalSeconds:0.0} seconds.");
     }

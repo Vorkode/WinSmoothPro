@@ -18,10 +18,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The review lists the page file reset and says that its size stays about the same.
 - The review sets apart what is deleted for good.
 - Advanced options are in groups, and the smaller buttons sit side by side.
+- The scan counts old Windows update logs, and says "or more" when Windows itself does part of the cleaning.
+- Prefetch and the Windows Update cache show their own size.
+- The log gives each step its real time, the space freed, and how many kept files it does not list.
 - Scroll bars are easier to see, and switches follow the Windows animation setting.
 
 ### Fixed
 - Old Windows update logs that administrators may delete but not change are now removed.
+- Folders that Windows keeps for itself no longer make an Administrator cleanup look incomplete.
+- The notice about a removed app names only folders that the list also shows.
+- A second cleanup right after Windows Update Cleanup no longer keeps more temporary files than the first.
 
 ## [1.4.3] - 2027-01-02
 

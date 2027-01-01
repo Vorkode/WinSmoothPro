@@ -74,6 +74,9 @@ public static partial class ProcessManager
 
     private static readonly string[] InstallerNames = ["setup", "install", "unins"];
 
+    // Installs Windows updates and stays for minutes after a cleanup by Windows. It does not use a person's temp folder.
+    private const string WindowsInstallerService = "TrustedInstaller";
+
     private readonly record struct AppProcess(int Id, string Name, bool HasWindow);
 
     private sealed record Snapshot(List<AppProcess> Processes, List<AppWindow> Windows, UserAppList Apps);
@@ -96,8 +99,7 @@ public static partial class ProcessManager
             {
                 try
                 {
-                    running |= process.ProcessName.Equals("msiexec", StringComparison.OrdinalIgnoreCase) ||
-                        InstallerNames.Any(part => process.ProcessName.Contains(part, StringComparison.OrdinalIgnoreCase));
+                    running |= IsInstaller(process.ProcessName);
                 }
                 catch (InvalidOperationException)
                 {
@@ -107,6 +109,15 @@ public static partial class ProcessManager
         }
 
         return running;
+    }
+
+    /// <summary>Tells from its name whether a program installs or removes an app.</summary>
+    public static bool IsInstaller(string processName)
+    {
+        ArgumentNullException.ThrowIfNull(processName);
+        return !processName.Equals(WindowsInstallerService, StringComparison.OrdinalIgnoreCase) &&
+            (processName.Equals("msiexec", StringComparison.OrdinalIgnoreCase) ||
+             InstallerNames.Any(part => processName.Contains(part, StringComparison.OrdinalIgnoreCase)));
     }
 
     /// <summary>Decides whether a process belongs to an app the user started.</summary>

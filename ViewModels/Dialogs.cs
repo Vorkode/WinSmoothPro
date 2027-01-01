@@ -49,9 +49,9 @@ public static class Dialogs
         Add(options.CleanAppCaches, "\uE81E", "App and developer caches", "Logins and chats stay. Apps may start slower once.", sizes.App.Text);
         Add(options.CleanDetailedSystem, "\uE9D9", "Error reports and crash dumps", "Only needed to look into old errors.", sizes.Detailed.Text);
         Add(options.CleanProtectedCaches, "\uE777", "Prefetch and Windows Update cache",
-            "Apps may start slower for a while, and updates may download again.");
+            "Apps may start slower for a while, and updates may download again.", sizes.ProtectedCache.Text);
         Add(options.CleanUpdateLeftovers, "\uE895", "Windows Update Cleanup",
-            "Old logs and replaced update files. This can take several minutes and cannot be stopped halfway.");
+            "Old logs and replaced update files. This can take several minutes and cannot be stopped halfway.", sizes.UpdateLogs.Text);
         Add(options.ResetPageFile, "\uE7F1", "Reset page file at restart", "Wiped once when you restart. Its size stays about the same.");
         Add(options.CleanShaderAndThumbnails, "\uE7F4", "Graphics shader cache", "Games and apps build it again.", sizes.Shader.Text);
         Add(options.RunStandbyMemoryCleaner || options.QuickRamTrimOnly, "\uE950", "Memory", "Apps may feel slower at first.");

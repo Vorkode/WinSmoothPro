@@ -75,6 +75,15 @@
             </Style.Triggers>
         </Style>
 
+        <!-- The size goes in a style, so that "Needs Administrator" above can still replace it. -->
+        <Style x:Key="ProtectedCacheRow" TargetType="local:OptionRow" BasedOn="{StaticResource AdministratorRow}">
+            <Setter Property="Amount" Value="{Binding Sizes.ProtectedCache}"/>
+        </Style>
+
+        <Style x:Key="UpdateCleanupRow" TargetType="local:OptionRow" BasedOn="{StaticResource AdministratorRow}">
+            <Setter Property="Amount" Value="{Binding Sizes.UpdateLogs}"/>
+        </Style>
+
         <Style x:Key="Ring" TargetType="Path">
             <Setter Property="Width" Value="84"/>
             <Setter Property="Height" Value="84"/>
@@ -236,10 +245,10 @@
                                                              Amount="{Binding Sizes.RecycleBin}" IsChecked="{Binding Selection.RecycleBin}"/>
                                             <TextBlock Style="{StaticResource GroupText}" Text="Windows Update" Margin="20,18,20,4"
                                                        Visibility="{Binding Edition.IsDesktopEdition, Converter={StaticResource ShowWhen}}"/>
-                                            <local:OptionRow Style="{StaticResource AdministratorRow}" Icon="&#xE777;" Title="Prefetch and Windows Update cache"
+                                            <local:OptionRow Style="{StaticResource ProtectedCacheRow}" Icon="&#xE777;" Title="Prefetch and Windows Update cache"
                                                              Description="Apps may start slower. Updates may download again."
                                                              IsChecked="{Binding Selection.ProtectedCaches}"/>
-                                            <local:OptionRow Style="{StaticResource AdministratorRow}" Icon="&#xE895;" Title="Windows Update Cleanup"
+                                            <local:OptionRow Style="{StaticResource UpdateCleanupRow}" Icon="&#xE895;" Title="Windows Update Cleanup"
                                                              Description="Old logs and replaced update files. Can take several minutes."
                                                              IsChecked="{Binding Selection.UpdateLeftovers}"/>
                                             <StackPanel Visibility="{Binding HasOldWindows, Converter={StaticResource ShowWhen}}">

@@ -14,7 +14,7 @@ public sealed class EditionViewModel(bool isStoreEdition, bool isAdministrator)
         : "Newer Windows versions allow this only for Administrators.";
 
     public string DetailedDescription => isAdministrator
-        ? "Crash dumps, error reports and old Windows update logs."
+        ? "Crash dumps and error reports of the whole PC."
         : "Some of them can only be deleted by an Administrator.";
 
     public string LeftoversDescription => isAdministrator

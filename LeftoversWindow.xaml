@@ -38,8 +38,10 @@
                         <TextBlock Style="{StaticResource GroupText}" Text="Surely left over" Margin="20,14,20,4"
                                    Visibility="{Binding Sure.Count, Converter={StaticResource ShowWhen}}"/>
                         <ItemsControl ItemsSource="{Binding Sure}" ItemTemplate="{StaticResource Choice}" Focusable="False"/>
-                        <TextBlock Style="{StaticResource GroupText}" Text="No app found, please check" Margin="20,18,20,4"/>
-                        <TextBlock Style="{StaticResource CaptionText}" Text="A program you unpacked by hand, or your own project, can also appear here." Margin="20,0,20,6"/>
+                        <TextBlock Style="{StaticResource GroupText}" Text="No app found, please check" Margin="20,18,20,4"
+                                   Visibility="{Binding Unsure.Count, Converter={StaticResource ShowWhen}}"/>
+                        <TextBlock Style="{StaticResource CaptionText}" Text="A program you unpacked by hand, or your own project, can also appear here." Margin="20,0,20,6"
+                                   Visibility="{Binding Unsure.Count, Converter={StaticResource ShowWhen}}"/>
                         <ItemsControl ItemsSource="{Binding Unsure}" ItemTemplate="{StaticResource Choice}" Focusable="False"/>
                     </StackPanel>
                 </ScrollViewer>

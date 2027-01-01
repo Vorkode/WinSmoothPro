@@ -114,6 +114,19 @@ public sealed class LeftoverTests
     }
 
     [Fact]
+    public void TheNoticeNamesOnlyFoldersThatTheListShows()
+    {
+        using var pc = new FakePc();
+        string data = pc.Folder(@"Local\Paint Box", "data.bin");
+        string used = pc.Folder(@"Local\Shared Box", "data.bin");
+        RememberedApp[] before = [new("Paint Box", [data]), new("Shared Box", [used])];
+
+        var left = Leftovers.OfRemovedApps(pc.Roots, Installed("Keeper"), before, TestContext.Current.CancellationToken, ["Shared Box"]);
+
+        Assert.Equal(("Paint Box", data), (Assert.Single(left).App, left[0].Item.Path));
+    }
+
+    [Fact]
     public void ASavedListCannotPointOutsideTheDataFolders()
     {
         using var pc = new FakePc();

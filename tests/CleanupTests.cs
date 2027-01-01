@@ -54,6 +54,46 @@ public sealed class CleanupTests
         Assert.Equal("Scan finished: 1 KB can be freed.", summary.LogMessage);
     }
 
+    [Fact]
+    public void ScanCountsOldUpdateLogsAndSaysThatMoreCanBeFreed()
+    {
+        var options = NothingSelected with { CleanUpdateLeftovers = true };
+        var scan = new ScanReport(0, 0, 0, 0, [], UpdateLogBytes: 2048);
+
+        var summary = ScanSummary.From(scan, options);
+        Assert.Equal("2 KB", summary.Title);
+        Assert.StartsWith("or more can be freed.", summary.Description, StringComparison.Ordinal);
+        Assert.Equal([new ResultRow("Old Windows update logs", "2 KB")], summary.Rows);
+        Assert.Equal("Scan finished: 2 KB or more can be freed.", summary.LogMessage);
+
+        var sizes = new ScanSizes();
+        sizes.Show(scan, options, canElevate: false);
+        Assert.Equal(new ItemSize("At least 2 KB"), sizes.UpdateLogs);
+        Assert.Equal(new ItemSize("At least 2 KB"), sizes.System);
+        Assert.Equal("At least 2 KB", Assert.Single(Dialogs.Clean(options, sizes).Items!).Value);
+
+        sizes.Show(scan with { UpdateLogBytes = 0 }, options, canElevate: false);
+        Assert.Equal(new ItemSize("Size unknown"), sizes.UpdateLogs);
+
+        sizes.Show(scan, NothingSelected, canElevate: false);
+        Assert.Equal(new ItemSize("Off"), sizes.UpdateLogs);
+    }
+
+    [Fact]
+    public void PrefetchAndUpdateCacheHaveTheirOwnSize()
+    {
+        var options = NothingSelected with { CleanDetailedSystem = true, CleanProtectedCaches = true };
+        var scan = new ScanReport(0, 0, 1024, 0, [], ProtectedCacheBytes: 2048);
+
+        Assert.Equal(3072, scan.TotalBytes);
+        Assert.Contains(new ResultRow("Prefetch and Windows Update cache", "2 KB"), ScanSummary.From(scan, options).Rows);
+
+        var sizes = new ScanSizes();
+        sizes.Show(scan, options, canElevate: false);
+        Assert.Equal(new ItemSize("1 KB"), sizes.Detailed);
+        Assert.Equal(new ItemSize("2 KB"), sizes.ProtectedCache);
+    }
+
     [Theory]
     [InlineData(0, "Cleanup finished")]
     [InlineData(3, "Cleanup finished with warnings")]
@@ -830,6 +870,14 @@ public sealed class CleanupTests
 
         Assert.Equal(canElevate, edition.CanElevate);
         Assert.Equal(protectedCaches, edition.IsProtectedCachesAllowed);
+    }
+
+    [Fact]
+    public void RunLogKeepsTheTimeWhenAStepFinished()
+    {
+        var log = new RunLogViewModel();
+        log.Add("Step one", new DateTime(2026, 1, 1, 5, 28, 9));
+        Assert.Equal("[05:28:09] Step one", log.Text);
     }
 
     [Fact]

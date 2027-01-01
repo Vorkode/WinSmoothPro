@@ -17,9 +17,11 @@ public sealed partial class RunLogViewModel : ObservableObject
 
     public string ExportText => $"RUN LOG\n{Text}\nDEVELOPER DIAGNOSTICS\n{Diagnostics}";
 
-    public void Add(string message)
+    /// <param name="message">The line to add.</param>
+    /// <param name="time">When it happened, if that was earlier than now.</param>
+    public void Add(string message, DateTime? time = null)
     {
-        _log.AppendLine($"[{DateTime.Now:HH:mm:ss}] {DiagnosticLog.Redact(message)}");
+        _log.AppendLine($"[{time ?? DateTime.Now:HH:mm:ss}] {DiagnosticLog.Redact(message)}");
         OnPropertyChanged(nameof(Text));
     }
 

@@ -20,8 +20,10 @@ public sealed record ScanSummary(string Title, string Description, IReadOnlyList
         Add(options.CleanNormalTemp, "Windows temporary files", scan.NormalTempBytes);
         Add(options.CleanBrowsers, "Browser caches", scan.BrowserCacheBytes);
         Add(options.CleanAppCaches, "App and developer caches", scan.AppCacheBytes);
-        Add(options.CleanDetailedSystem || options.CleanShaderAndThumbnails || options.CleanProtectedCaches,
+        Add(options.CleanDetailedSystem || options.CleanShaderAndThumbnails,
             "System files", scan.DetailedSystemBytes + scan.ShaderThumbBytes);
+        Add(options.CleanProtectedCaches, "Prefetch and Windows Update cache", scan.ProtectedCacheBytes);
+        Add(options.CleanUpdateLeftovers, "Old Windows update logs", scan.UpdateLogBytes);
         Add(options.EmptyRecycleBin, "Recycle Bin", scan.RecycleBinBytes);
         if (options.KillBackgroundApps)
         {
@@ -29,11 +31,11 @@ public sealed record ScanSummary(string Title, string Description, IReadOnlyList
         }
 
         string total = SystemTelemetry.FormatBytes(scan.TotalBytes);
-        bool isIncomplete = scan.NormalTempBlocked || scan.DetailedSystemBlocked;
+        bool isIncomplete = scan.NormalTempBlocked || scan.DetailedSystemBlocked || scan.ProtectedCacheBlocked || options.HasUnknownSize;
         string description = isIncomplete
             ? "or more can be freed. Nothing has been deleted yet."
             : "can be freed. Nothing has been deleted yet.";
 
-        return new ScanSummary(total, description, rows, $"Scan finished: {total} can be freed.");
+        return new ScanSummary(total, description, rows, $"Scan finished: {total} {(isIncomplete ? "or more " : "")}can be freed.");
     }
 }
