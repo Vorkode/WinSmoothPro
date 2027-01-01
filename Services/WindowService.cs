@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Threading.Tasks;
@@ -36,7 +37,12 @@ public sealed class WindowService(Window owner) : IWindowService
 
     public void CloseApp() => Application.Current.Shutdown();
 
-    public void ShowLeftovers() => new LeftoversWindow { Owner = owner }.ShowDialog();
+    public IReadOnlyList<string> ShowLeftovers()
+    {
+        var window = new LeftoversWindow { Owner = owner };
+        window.ShowDialog();
+        return window.Moved;
+    }
 
     public void Restart()
     {

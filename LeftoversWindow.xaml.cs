@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -9,6 +10,8 @@ namespace WinSmoothPro;
 
 public partial class LeftoversWindow : Window
 {
+    private readonly LeftoversViewModel _viewModel;
+
     public LeftoversWindow()
     {
         InitializeComponent();
@@ -20,16 +23,18 @@ public partial class LeftoversWindow : Window
         Width = Math.Min(Width * scale, SystemParameters.WorkArea.Width);
         Height = Math.Min(Height * scale, SystemParameters.WorkArea.Height);
 
-        var viewModel = new LeftoversViewModel(new WindowService(this));
-        DataContext = viewModel;
+        _viewModel = new LeftoversViewModel(new WindowService(this));
+        DataContext = _viewModel;
         var cancellation = new CancellationTokenSource();
         SourceInitialized += (_, _) => WindowHelper.ApplyWindowTheme(this);
+        // Every moved folder must reach the log, so the window stays open until the move is done.
+        Closing += (_, e) => e.Cancel = _viewModel.RemoveCommand.IsRunning;
         Closed += (_, _) => cancellation.Cancel();
         ContentRendered += async (_, _) =>
         {
             try
             {
-                await viewModel.LoadAsync(cancellation.Token);
+                await _viewModel.LoadAsync(cancellation.Token);
             }
             catch (OperationCanceledException)
             {
@@ -37,6 +42,8 @@ public partial class LeftoversWindow : Window
             }
         };
     }
+
+    public IReadOnlyList<string> Moved => _viewModel.Moved;
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
 }

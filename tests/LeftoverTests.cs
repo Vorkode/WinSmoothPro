@@ -161,6 +161,7 @@ public sealed class LeftoverTests
         window.Answer = true;
         await viewModel.RemoveCommand.ExecuteAsync(null);
         Assert.Equal([@"C:\b"], moved);
+        Assert.Equal(moved, viewModel.Moved);
         Assert.Empty(viewModel.Unsure);
         Assert.Single(viewModel.Sure);
     }
@@ -220,7 +221,7 @@ public sealed class LeftoverTests
 
         public void CloseApp() => throw new InvalidOperationException();
 
-        public void ShowLeftovers() => throw new InvalidOperationException();
+        public IReadOnlyList<string> ShowLeftovers() => throw new InvalidOperationException();
 
         public void Restart() => throw new InvalidOperationException();
     }

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.IO;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using WinSmoothPro.Services;
@@ -36,6 +37,10 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
     public partial bool DnsFlush { get; set; } = true;
 
     public bool RecycleBin { get; set => SetProperty(ref field, value && IsUserItemsAllowed); }
+
+    /// <summary>Drives whose Recycle Bin stays as it is, because it holds leftovers moved since the app opened.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<string> KeptRecycleBins { get; private set; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsStandardMode))]
@@ -169,6 +174,15 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         OldWindows = false;
     }
 
+    public void KeepRecycleBinOf(string folder)
+    {
+        string? drive = Path.GetPathRoot(folder);
+        if (!string.IsNullOrEmpty(drive) && !KeptRecycleBins.Contains(drive, StringComparer.OrdinalIgnoreCase))
+        {
+            KeptRecycleBins = [.. KeptRecycleBins, drive];
+        }
+    }
+
     public CleanupOptions BuildOptions(List<BrowserProfileInfo> browsers) => new(
         KillBackgroundApps: KillApps,
         CleanNormalTemp: NormalTemp,
@@ -185,7 +199,10 @@ public sealed partial class CleanupSelectionViewModel : ObservableObject
         ResetPageFile: IsAdvancedMode && PageFile,
         CleanUpdateLeftovers: IsAdvancedMode && UpdateLeftovers,
         RemoveOldWindows: IsAdvancedMode && OldWindows,
-        SkipUserFolders: !IsUserItemsAllowed);
+        SkipUserFolders: !IsUserItemsAllowed)
+    {
+        KeptRecycleBins = KeptRecycleBins,
+    };
 
     partial void OnIsProtectedCachesAllowedChanged(bool value)
     {

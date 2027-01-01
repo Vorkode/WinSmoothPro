@@ -38,7 +38,9 @@ public static class Dialogs
             "All open and background apps will be closed, including apps in the system tray. Downloads and running tasks stop.", sizes.Apps.Text);
         // What deletes personal files comes early, so nobody has to scroll to see it.
         int firstPermanent = items.Count;
-        Add(options.EmptyRecycleBin, "\uE74D", "Recycle Bin", "Its items are deleted for good, on all drives.", sizes.RecycleBin.Text);
+        Add(options.EmptyRecycleBin, "\uE74D", "Recycle Bin", options.KeptRecycleBins.Count == 0
+            ? "Its items are deleted for good, on all drives."
+            : $"Kept on {string.Join(", ", options.KeptRecycleBins)} because it holds the leftovers you moved. Other drives are emptied for good.", sizes.RecycleBin.Text);
         Add(options.RemoveOldWindows, "\uE7BA", "Previous Windows installation(s)",
             "You cannot go back to it afterwards. Any of your files still inside Windows.old are deleted for good.");
         int firstOther = items.Count;

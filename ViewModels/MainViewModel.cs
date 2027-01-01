@@ -158,7 +158,14 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(CanShowLeftovers))]
-    private void ShowLeftovers() => _window.ShowLeftovers();
+    private void ShowLeftovers()
+    {
+        foreach (string folder in _window.ShowLeftovers())
+        {
+            Log.Add($"Moved to the Recycle Bin: {folder}");
+            Selection.KeepRecycleBinOf(folder);
+        }
+    }
 
     /// <summary>
     /// Remembers which apps are installed, so that the next start can say what a removed app left behind.

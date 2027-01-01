@@ -40,6 +40,9 @@ public sealed record CleanupOptions(
     // administrator. That account's folders and Recycle Bin are then left out.
     bool SkipUserFolders = false)
 {
+    /// <summary>Drives whose Recycle Bin is not emptied.</summary>
+    public IReadOnlyList<string> KeptRecycleBins { get; init; } = [];
+
     /// <summary>True when something selected must not run while Windows installs an update.</summary>
     public bool TouchesWindowsUpdate => CleanProtectedCaches || CleanUpdateLeftovers || RemoveOldWindows;
 }
@@ -795,7 +798,7 @@ public static partial class CleanupEngine
                 ? DeliveryOptimizationCache.GetSizeAsync(cancellationToken)
                 : Task.FromResult<long?>(0);
             Task<long> recycleSize = opts.EmptyRecycleBin && !opts.SkipUserFolders
-                ? Task.Run(RecycleBin.GetSize, cancellationToken)
+                ? Task.Run(() => RecycleBin.GetSize(opts.KeptRecycleBins), cancellationToken)
                 : Task.FromResult(0L);
 
             var sizes = new FolderSize[jobs.Count];
@@ -1071,8 +1074,8 @@ public static partial class CleanupEngine
                 progress?.Report((90, "Emptying Windows Recycle Bin..."));
                 (recycleEmptied, long recycleBytes) = await Task.Run(() =>
                 {
-                    long size = RecycleBin.GetSize();
-                    return (RecycleBin.Empty(), size);
+                    long size = RecycleBin.GetSize(opts.KeptRecycleBins);
+                    return (RecycleBin.Empty(opts.KeptRecycleBins), size);
                 }, cancellationToken).ConfigureAwait(false);
                 if (recycleEmptied)
                 {
@@ -1080,11 +1083,8 @@ public static partial class CleanupEngine
                 }
 
                 operationTimer.Stop();
-                operations.Add(new CleanupOperationResult(
-                    "Recycle Bin",
-                    recycleEmptied ? "Succeeded" : "Failed",
-                    recycleEmptied ? "Recycle Bin emptied" : "Recycle Bin could not be emptied",
-                    operationTimer.Elapsed));
+                (string status, string detail) = RecycleBin.Describe(recycleEmptied, opts.KeptRecycleBins);
+                operations.Add(new CleanupOperationResult("Recycle Bin", status, detail, operationTimer.Elapsed));
             }
 
 #if !STORE_EDITION

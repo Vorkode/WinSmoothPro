@@ -35,6 +35,7 @@ public sealed partial class LeftoversViewModel : ObservableObject
     private readonly IWindowService _window;
     private readonly Func<CancellationToken, IReadOnlyList<Leftover>> _find;
     private readonly Func<string, bool> _remove;
+    private readonly List<string> _moved = [];
 
     public LeftoversViewModel(
         IWindowService window,
@@ -45,6 +46,9 @@ public sealed partial class LeftoversViewModel : ObservableObject
         _find = find ?? FindOnThisPc;
         _remove = remove ?? RecycleBin.MoveToBin;
     }
+
+    /// <summary>The folders that are now in the Recycle Bin.</summary>
+    public IReadOnlyList<string> Moved => _moved;
 
     public ObservableCollection<LeftoverChoice> Sure { get; } = [];
 
@@ -104,6 +108,7 @@ public sealed partial class LeftoversViewModel : ObservableObject
             {
                 if (await Task.Run(() => _remove(choice.Item.Path)))
                 {
+                    _moved.Add(choice.Item.Path);
                     Sure.Remove(choice);
                     Unsure.Remove(choice);
                 }
@@ -114,7 +119,7 @@ public sealed partial class LeftoversViewModel : ObservableObject
             }
 
             Status = kept.Count == 0
-                ? $"Moved {chosen.Length} to the Recycle Bin. Empty it to free the space."
+                ? $"Moved {chosen.Length} to the Recycle Bin. Cleaning keeps them there until you open the app again."
                 : $"Moved {chosen.Length - kept.Count} to the Recycle Bin. Kept, maybe in use: {string.Join(", ", kept)}";
         }
         finally

@@ -100,6 +100,23 @@ public sealed class CleanupTests
     }
 
     [Fact]
+    public void MovedLeftoversAreLoggedAndTheirRecycleBinIsKept()
+    {
+        var viewModel = new MainViewModel(new WindowStandIn { MovedLeftovers = [@"C:\Data\Old app", @"c:\Data\Other", @"D:\Old"] });
+
+        viewModel.ShowLeftoversCommand.Execute(null);
+
+        Assert.Contains(@"Moved to the Recycle Bin: C:\Data\Old app", viewModel.Log.Text, StringComparison.Ordinal);
+        viewModel.Selection.IsAdvancedMode = true;
+        viewModel.Selection.RecycleBin = true;
+        CleanupOptions options = viewModel.Selection.BuildOptions([]);
+        Assert.Equal([@"C:\", @"D:\"], options.KeptRecycleBins);
+
+        DialogItem bin = Dialogs.Clean(options, new ScanSizes()).Items!.Single(item => item.Title == "Recycle Bin");
+        Assert.StartsWith(@"Kept on C:\, D:\", bin.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void CleanDialogSetsApartWhatCannotComeBack()
     {
         var options = NothingSelected with { KillBackgroundApps = true, CleanNormalTemp = true, CleanBrowsers = true, EmptyRecycleBin = true, RemoveOldWindows = true };
@@ -733,7 +750,9 @@ public sealed class CleanupTests
 
         public void CloseApp() => throw new InvalidOperationException("Tests must not close the app.");
 
-        public void ShowLeftovers() => Shown++;
+        public IReadOnlyList<string> MovedLeftovers { get; init; } = [];
+
+        public IReadOnlyList<string> ShowLeftovers() => MovedLeftovers;
 
         public void Restart() => throw new InvalidOperationException("Tests must not restart the PC.");
     }

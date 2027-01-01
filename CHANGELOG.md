@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [1.4.4] - 2027-01-02
 
 ### Added
-- List of folders left behind by removed apps. Chosen folders go to the Recycle Bin.
+- List of folders left behind by removed apps. Chosen folders go to the Recycle Bin, and cleaning keeps them there until the app is opened again.
 - Notice when a removed app left folders behind.
 - Windows Update Cleanup and removal of previous Windows installations, through Windows' own tools.
 - Clean and restart.
@@ -19,6 +19,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The review sets apart what is deleted for good.
 - Advanced options are in groups, and the smaller buttons sit side by side.
 - Scroll bars are easier to see, and switches follow the Windows animation setting.
+
+### Fixed
+- Old Windows update logs that administrators may delete but not change are now removed.
 
 ## [1.4.3] - 2027-01-02
 

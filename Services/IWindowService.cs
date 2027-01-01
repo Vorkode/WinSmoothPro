@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using WinSmoothPro.ViewModels;
 
@@ -19,7 +20,8 @@ public interface IWindowService
 
     void CloseApp();
 
-    void ShowLeftovers();
+    /// <summary>Shows the leftovers list and returns the folders that were moved to the Recycle Bin.</summary>
+    IReadOnlyList<string> ShowLeftovers();
 
     /// <summary>Asks Windows to restart, without forcing any app closed.</summary>
     void Restart();

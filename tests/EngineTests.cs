@@ -329,7 +329,73 @@ public sealed class EngineTests
         var report = new ScanReport(1, 2, 3, 4, [], 5, 6);
 
         Assert.Equal(21, report.TotalBytes);
-        Assert.True(RecycleBin.GetSize() >= 0);
+        Assert.True(RecycleBin.GetSize([]) >= 0);
+    }
+
+    [Fact]
+    public void RecycleBinThatHoldsMovedLeftoversIsNotEmptied()
+    {
+        Assert.Equal([@"D:\"], RecycleBin.DrivesToEmpty([@"C:\", @"D:\"], [@"c:\"]));
+        Assert.Equal(("Succeeded", "Recycle Bin emptied"), RecycleBin.Describe(true, []));
+        Assert.Equal(("Failed", "Recycle Bin could not be emptied"), RecycleBin.Describe(false, [@"C:\"]));
+        Assert.Equal(("Skipped", @"Kept on C:\ because it holds the leftovers you moved"), RecycleBin.Describe(true, [@"C:\"]));
+    }
+
+    [Fact]
+    public void ReadOnlyFileIsDeleted()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
+        var file = new FileInfo(Path.Combine(root.FullName, "old.log"));
+        try
+        {
+            File.WriteAllText(file.FullName, "x");
+            file.IsReadOnly = true;
+
+            Assert.True(SafeDelete.TryDelete(file.FullName, SafeDelete.ResolveFolder(root.FullName)!));
+            Assert.False(File.Exists(file.FullName));
+        }
+        finally
+        {
+            if (File.Exists(file.FullName))
+            {
+                file.IsReadOnly = false;
+            }
+
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FileThatMayBeDeletedButNotChangedIsDeleted()
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory();
+        using WindowsIdentity me = WindowsIdentity.GetCurrent();
+        DirectorySecurity before = root.GetAccessControl();
+        try
+        {
+            var file = new FileInfo(Path.Combine(root.FullName, "update.etl"));
+            File.WriteAllBytes(file.FullName, new byte[100]);
+            string final = SafeDelete.ResolveFolder(root.FullName)!;
+
+            // The rights Windows gives administrators on its own update logs.
+            var fileRights = new FileSecurity();
+            fileRights.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            fileRights.AddAccessRule(new FileSystemAccessRule(me.User!, FileSystemRights.ReadAndExecute | FileSystemRights.Delete, AccessControlType.Allow));
+            file.SetAccessControl(fileRights);
+            var folderRights = new DirectorySecurity();
+            folderRights.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            folderRights.AddAccessRule(new FileSystemAccessRule(me.User!, FileSystemRights.ReadAndExecute, AccessControlType.Allow));
+            root.SetAccessControl(folderRights);
+
+            Assert.True(SafeDelete.TryDelete(file.FullName, final, out long freed));
+            Assert.Equal(100, freed);
+            Assert.False(File.Exists(file.FullName));
+        }
+        finally
+        {
+            root.SetAccessControl(before);
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]

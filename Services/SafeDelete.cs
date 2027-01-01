@@ -13,7 +13,6 @@ public static partial class SafeDelete
 {
     private const uint DeleteAccess = 0x00010000;
     private const uint ReadAttributes = 0x0080;
-    private const uint WriteAttributes = 0x0100;
     private const uint ShareAll = 0x7;
     private const uint OpenExisting = 3;
     private const uint BackupSemantics = 0x02000000;
@@ -120,8 +119,9 @@ public static partial class SafeDelete
     {
         freedBytes = 0;
 
-        // Shared with nobody, so the open fails while any program uses the file.
-        using SafeFileHandle handle = Open(path, DeleteAccess | ReadAttributes | WriteAttributes, share: 0);
+        // Shared with nobody, so the open fails while any program uses the file. Only the rights a delete needs:
+        // Windows lets administrators delete its update logs, but not change them.
+        using SafeFileHandle handle = Open(path, DeleteAccess | ReadAttributes, share: 0);
         if (handle.IsInvalid)
         {
             int error = Marshal.GetLastPInvokeError();
